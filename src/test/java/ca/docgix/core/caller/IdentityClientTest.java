@@ -48,7 +48,7 @@ class IdentityClientTest {
         body = """
                 {"id":"6f1c1c0e-0000-4000-8000-000000000001","type":"ORGANIZATION","role":"FRONT_DESK",
                  "fullName":"Ama","mfaEnabled":false,"mfaRequired":false,"organization":{
-                 "id":"6f1c1c0e-0000-4000-8000-000000000002","name":"Mairie","language":"fr","timeZone":"Africa/Lome",
+                 "id":"6f1c1c0e-0000-4000-8000-000000000002","name":"Mairie","countryCode":"TG","language":"fr","timeZone":"Africa/Lome",
                  "city":"Novikopé"}}""";
 
         assertThat(client.account("jeton").organization().timeZone()).isEqualTo("Africa/Lome");

@@ -52,7 +52,20 @@ public class MailController {
 
     @GetMapping("/{id}")
     public MailResponse.Details get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return mails.details(current.reader(jwt), id);
+        return mails.details(current.member(jwt), id);
+    }
+
+    /** Ouvert à tous les rôles : les courriers adressés à l'appelant ou à ses services. */
+    @GetMapping("/inbox")
+    public MailResponse.Inbox inbox(@AuthenticationPrincipal Jwt jwt) {
+        return mails.inbox(current.member(jwt));
+    }
+
+    /** Prendre un courrier du service, ou le confier à un collègue du même service. */
+    @PutMapping("/{id}/assignee")
+    public MailResponse.Details assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                       @Valid @RequestBody MailRequest.Assignment request) {
+        return mails.assign(current.member(jwt), id, request.accountId());
     }
 
     @PostMapping
@@ -106,24 +119,41 @@ public class MailController {
         return mails.requireScan(current.mailAgent(jwt), id, request.required());
     }
 
+    /** Numériser d'abord : garde le document et propose ce qui y est lu. {@code draftId} l'attache ensuite au courrier. */
+    @PostMapping(path = "/drafts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public MailResponse.Draft addDraft(@AuthenticationPrincipal Jwt jwt, @RequestParam List<MultipartFile> files)
+            throws IOException {
+        Caller agent = current.mailAgent(jwt);
+        mailroom.ensureReady(agent);
+        return scans.addDraft(agent, contents(files));
+    }
+
     /** Un PDF, ou plusieurs photos JPEG dans l'ordre des pages. */
     @PostMapping(path = "/{id}/scans", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public MailResponse.Details addScan(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                         @RequestParam List<MultipartFile> files) throws IOException {
         Caller agent = current.mailAgent(jwt);
-        List<byte[]> parts = new ArrayList<>();
-        for (MultipartFile file : files) {
-            parts.add(file.getBytes());
-        }
-        scans.add(agent, id, parts);
+        scans.add(agent, id, contents(files));
         return mails.details(agent, id);
     }
 
     @GetMapping("/{id}/scans/{version}")
     public ResponseEntity<byte[]> scan(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                        @PathVariable int version) {
-        return pdf(scans.content(current.reader(jwt), id, version));
+        Caller caller = current.member(jwt);
+        // Refuse un courrier qui n'est pas adressé à l'appelant.
+        mails.requireVisible(caller, id);
+        return pdf(scans.content(caller, id, version));
+    }
+
+    private static List<byte[]> contents(List<MultipartFile> files) throws IOException {
+        List<byte[]> parts = new ArrayList<>();
+        for (MultipartFile file : files) {
+            parts.add(file.getBytes());
+        }
+        return parts;
     }
 
     private static ResponseEntity<byte[]> pdf(byte[] content) {

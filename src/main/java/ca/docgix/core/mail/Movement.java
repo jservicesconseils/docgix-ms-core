@@ -26,6 +26,10 @@ public class Movement {
     @Column(nullable = false, updatable = false)
     private MovementKind kind;
 
+    /** Le mot de l'organisation ; vide pour la réception, notée par l'application. */
+    @Column(updatable = false)
+    private String kindName;
+
     /** Un endroit, un service ou une personne. */
     @Column(nullable = false, updatable = false)
     private String place;
@@ -42,10 +46,11 @@ public class Movement {
     protected Movement() {
     }
 
-    Movement(UUID mailId, MovementKind kind, String place, Caller by, Instant at) {
+    Movement(UUID mailId, MovementKind kind, String kindName, String place, Caller by, Instant at) {
         this.id = UUID.randomUUID();
         this.mailId = mailId;
         this.kind = kind;
+        this.kindName = kindName;
         this.place = place;
         this.at = at;
         this.byId = by.accountId();
@@ -54,6 +59,10 @@ public class Movement {
 
     public MovementKind getKind() {
         return kind;
+    }
+
+    public String getKindName() {
+        return kindName;
     }
 
     public String getPlace() {

@@ -1,7 +1,9 @@
 package ca.docgix.core.mail;
 
 import ca.docgix.core.caller.Caller;
+import ca.docgix.core.caller.Colleague;
 import ca.docgix.core.setup.Department;
+import ca.docgix.core.setup.ListItem;
 import ca.docgix.core.setup.RequestType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -35,6 +37,10 @@ public class Mail {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private MailChannel channel;
+
+    /** Le mot de l'organisation, au moment de l'enregistrement. */
+    @Column(updatable = false)
+    private String channelName;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "request_type_id")
@@ -74,11 +80,19 @@ public class Mail {
     @Column(nullable = false)
     private Originals originals;
 
+    @Column(updatable = false)
+    private String originalsName;
+
     /** Avant la transmission : le jour où il faut l'avoir transmis. Ensuite : le jour où le service doit l'avoir traité. */
     @Column(nullable = false)
     private LocalDate dueOn;
 
     private Instant forwardedAt;
+
+    /** Nul : tout le service le voit, et quelqu'un le prend. */
+    private UUID assigneeId;
+
+    private String assigneeName;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "duplicate_of")
@@ -99,12 +113,13 @@ public class Mail {
     protected Mail() {
     }
 
-    Mail(String reference, RequestType requestType, Department department, MailRequest.Registration details,
-         Caller agent, Instant now) {
+    Mail(String reference, RequestType requestType, Department department, ListItem channel, ListItem originals,
+         MailRequest.Registration details, Caller agent, Instant now) {
         this.id = details.id();
         this.organizationId = agent.organizationId();
         this.reference = reference;
-        this.channel = details.channel();
+        this.channel = MailChannel.valueOf(channel.getKind());
+        this.channelName = channel.getName();
         this.requestType = requestType;
         this.department = department;
         this.subject = details.subject().trim();
@@ -116,7 +131,8 @@ public class Mail {
         this.depositorPhone = details.depositorPhone();
         this.depositorEmail = details.depositorEmail();
         this.itemCount = details.itemCount();
-        this.originals = details.originals();
+        this.originals = Originals.valueOf(originals.getKind());
+        this.originalsName = originals.getName();
         this.dueOn = nextWeekday(agent.today());
         this.scanRequired = true;
     }
@@ -131,6 +147,9 @@ public class Mail {
     }
 
     void classify(RequestType requestType, Department department) {
+        if (department != this.department) {
+            assign(null);
+        }
         this.requestType = requestType;
         this.department = department;
     }
@@ -139,6 +158,11 @@ public class Mail {
         this.department = department;
         this.dueOn = dueOn;
         this.forwardedAt = now;
+    }
+
+    void assign(Colleague person) {
+        this.assigneeId = person == null ? null : person.id();
+        this.assigneeName = person == null ? null : person.fullName();
     }
 
     void linkTo(Mail original) {
@@ -236,8 +260,24 @@ public class Mail {
         return originals;
     }
 
+    public String getOriginalsName() {
+        return originalsName;
+    }
+
+    public String getChannelName() {
+        return channelName;
+    }
+
     public LocalDate getDueOn() {
         return dueOn;
+    }
+
+    public UUID getAssigneeId() {
+        return assigneeId;
+    }
+
+    public String getAssigneeName() {
+        return assigneeName;
     }
 
     public Mail getDuplicateOf() {

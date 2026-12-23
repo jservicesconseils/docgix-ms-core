@@ -61,6 +61,20 @@ public class Scan {
         this.byName = by.fullName();
     }
 
+    /** Le document numérisé avant l'enregistrement devient la première copie du courrier. */
+    Scan(UUID mailId, int version, ScanDraft draft, Caller by, Instant at) {
+        this.id = UUID.randomUUID();
+        this.mailId = mailId;
+        this.version = version;
+        this.storageKey = draft.getStorageKey();
+        this.sizeBytes = draft.getSizeBytes();
+        this.pageCount = draft.getPageCount();
+        this.sha256 = draft.getSha256();
+        this.at = at;
+        this.byId = by.accountId();
+        this.byName = by.fullName();
+    }
+
     public int getVersion() {
         return version;
     }

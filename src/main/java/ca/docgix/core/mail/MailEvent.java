@@ -44,6 +44,10 @@ public class MailEvent {
     @Column(updatable = false)
     private String department;
 
+    /** La personne qui traite le courrier, s'il y en a une. */
+    @Column(updatable = false)
+    private String assignee;
+
     @Column(updatable = false)
     private String note;
 
@@ -60,6 +64,7 @@ public class MailEvent {
         this.byName = by.fullName();
         this.requestType = mail.getRequestType() == null ? null : mail.getRequestType().getName();
         this.department = mail.getDepartment() == null ? null : mail.getDepartment().getName();
+        this.assignee = mail.getAssigneeName();
         this.note = note;
     }
 
@@ -81,6 +86,10 @@ public class MailEvent {
 
     public String getDepartment() {
         return department;
+    }
+
+    public String getAssignee() {
+        return assignee;
     }
 
     public String getNote() {

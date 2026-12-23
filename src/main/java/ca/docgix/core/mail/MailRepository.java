@@ -1,11 +1,13 @@
 package ca.docgix.core.mail;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,5 +27,21 @@ public interface MailRepository extends JpaRepository<Mail, UUID> {
 
     Optional<Mail> findByReferenceAndOrganizationId(String reference, UUID organizationId);
 
+    /** Transmis à cette personne, ou à l'un de ses services sans que quelqu'un l'ait pris. */
+    @EntityGraph(attributePaths = {"requestType", "department"})
+    @Query("""
+            select m from Mail m
+            where m.organizationId = :organizationId and m.forwardedAt is not null and m.duplicateOf is null
+              and (m.assigneeId = :accountId or (m.assigneeId is null and m.department.id in :departmentIds))
+            order by m.dueOn, m.registeredAt""")
+    List<Mail> inbox(UUID organizationId, UUID accountId, Collection<UUID> departmentIds);
+
     boolean existsByDuplicateOfId(UUID id);
+
+    /** Le service qui reçoit d'habitude ce type de demande vient en premier. */
+    @Query("""
+            select m.department.id from Mail m
+            where m.organizationId = :organizationId and m.requestType.id = :requestTypeId and m.department.active
+            group by m.department.id order by count(m) desc""")
+    List<UUID> usualDepartments(UUID organizationId, UUID requestTypeId, Limit limit);
 }

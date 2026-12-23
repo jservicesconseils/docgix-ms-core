@@ -44,6 +44,24 @@ public class ApiException extends RuntimeException {
                 "Ce service ou ce type de demande n'existe pas ou n'est plus proposé");
     }
 
+    public static ApiException inUse() {
+        return new ApiException(HttpStatus.CONFLICT, "IN_USE",
+                "Des documents utilisent ce choix : il peut être retiré, pas supprimé");
+    }
+
+    public static ApiException lastChoice() {
+        return new ApiException(HttpStatus.CONFLICT, "LAST_CHOICE", "Cette liste doit garder au moins un choix");
+    }
+
+    public static ApiException notAMember() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "NOT_A_MEMBER",
+                "Cette personne n'est pas, ou plus, dans ce service");
+    }
+
+    public static ApiException draftExpired() {
+        return new ApiException(HttpStatus.CONFLICT, "DRAFT_EXPIRED", "Ce document numérisé n'est plus disponible");
+    }
+
     public static ApiException futureReception() {
         return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "FUTURE_RECEPTION",
                 "La date de réception est dans le futur");
@@ -59,21 +77,25 @@ public class ApiException extends RuntimeException {
     }
 
     public static ApiException notClassified() {
-        return new ApiException(HttpStatus.CONFLICT, "NOT_CLASSIFIED", "Le courrier doit d'abord être classé");
+        return new ApiException(HttpStatus.CONFLICT, "NOT_CLASSIFIED", "Le document doit d'abord être classé");
+    }
+
+    public static ApiException notForwarded() {
+        return new ApiException(HttpStatus.CONFLICT, "NOT_FORWARDED", "Le document n'est pas encore dans un service");
     }
 
     public static ApiException alreadyForwarded() {
         return new ApiException(HttpStatus.CONFLICT, "ALREADY_FORWARDED",
-                "Le courrier est déjà transmis : il faut le transmettre à nouveau pour changer de service");
+                "Le document est déjà transmis : il faut le transmettre à nouveau pour changer de service");
     }
 
     public static ApiException isDuplicate() {
-        return new ApiException(HttpStatus.CONFLICT, "IS_DUPLICATE", "Ce courrier est rapproché d'un autre");
+        return new ApiException(HttpStatus.CONFLICT, "IS_DUPLICATE", "Ce document est rapproché d'un autre");
     }
 
     public static ApiException invalidDuplicate() {
         return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_DUPLICATE",
-                "Aucun autre courrier d'origine n'a cette référence");
+                "Aucun autre document d'origine n'a cette référence");
     }
 
     public static ApiException unreadableFile() {

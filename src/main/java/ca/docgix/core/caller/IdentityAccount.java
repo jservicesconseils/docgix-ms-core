@@ -6,6 +6,6 @@ import java.util.UUID;
 public record IdentityAccount(UUID id, String role, String fullName, boolean mfaEnabled, boolean mfaRequired,
                               Organization organization) {
 
-    public record Organization(UUID id, String name, String language, String timeZone) {
+    public record Organization(UUID id, String name, String countryCode, String language, String timeZone) {
     }
 }

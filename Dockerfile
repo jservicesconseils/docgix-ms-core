@@ -8,6 +8,8 @@ RUN mvn -q -DskipTests package
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
+# Lit le texte des courriers numérisés (TextReader).
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-fra tesseract-ocr-data-eng
 RUN adduser -D -H docgix
 USER docgix
 COPY --from=build /build/target/*.jar app.jar

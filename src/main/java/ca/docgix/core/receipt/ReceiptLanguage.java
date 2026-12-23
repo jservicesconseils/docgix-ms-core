@@ -4,16 +4,16 @@ import java.util.Locale;
 
 /** Les textes du reçu. En minuscules, comme le paramètre {@code language} de l'API. */
 public enum ReceiptLanguage {
-    fr(Locale.FRENCH, "Bureau du courrier", "Reçu de dépôt", "Nous avons bien reçu votre courrier.", "Référence",
-            "Code secret, à garder pour vous", "Déposé par", "Reçu le", "Type de demande", "Pièces remises",
-            "Suivre votre courrier", "Scannez le code ou ouvrez ", "Entrez la référence et votre code secret",
-            "Voyez à quelle étape se trouve votre courrier",
+    fr(Locale.FRENCH, "Guichet", "Reçu de dépôt", "Nous avons bien reçu votre document.", "Référence",
+            "Code secret, à garder pour vous", "Déposé par", "Reçu le", "Type de document", "Pièces remises",
+            "Suivre votre document", "Scannez le code ou ouvrez ", "Entrez la référence et votre code secret",
+            "Voyez à quelle étape se trouve votre document",
             "Ce reçu confirme le dépôt. Il ne veut pas dire que le dossier est complet ou accepté.",
             "EEEE d MMMM yyyy"),
-    en(Locale.ENGLISH, "Mail office", "Deposit receipt", "We have received your mail.", "Reference",
-            "Secret code, keep it to yourself", "Deposited by", "Received on", "Request type", "Items handed in",
-            "Track your mail", "Scan the code or open ", "Enter the reference and your secret code",
-            "See which step your mail has reached",
+    en(Locale.ENGLISH, "Front desk", "Deposit receipt", "We have received your document.", "Reference",
+            "Secret code, keep it to yourself", "Deposited by", "Received on", "Document type", "Items handed in",
+            "Track your document", "Scan the code or open ", "Enter the reference and your secret code",
+            "See which step your document has reached",
             "This receipt confirms the deposit. It does not mean the file is complete or accepted.",
             "EEEE, MMMM d, yyyy");
 

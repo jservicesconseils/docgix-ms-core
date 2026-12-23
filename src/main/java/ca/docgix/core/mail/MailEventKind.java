@@ -5,6 +5,7 @@ public enum MailEventKind {
     RECEIVED(true),
     CLASSIFIED(false),
     FORWARDED(true),
+    ASSIGNED(false),
     RECEIPT_ISSUED(false),
     SCAN_WAIVED(false),
     SCAN_REQUESTED(false),

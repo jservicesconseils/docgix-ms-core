@@ -24,9 +24,13 @@ public final class MailRequest {
      */
     public record Registration(
             @NotNull UUID id,
-            @NotNull MailChannel channel,
+            @NotNull UUID channelId,
             UUID requestTypeId,
             UUID departmentId,
+            // La personne du service qui traitera le courrier, si on la connaît.
+            UUID assigneeId,
+            // Transmettre tout de suite : le service est averti dès l'enregistrement.
+            boolean forward,
             @NotBlank @Size(max = 200) String subject,
             @NotNull LocalDate receivedOn,
             @NotBlank @Size(max = 200) String depositorName,
@@ -35,8 +39,10 @@ public final class MailRequest {
             // La personne n'a ni courriel ni téléphone : dit exprès, pour ne pas confondre avec un oubli.
             boolean noContact,
             @NotNull @Min(1) @Max(999) Integer itemCount,
-            @NotNull Originals originals,
-            @Size(max = 200) String storagePlace
+            @NotNull UUID originalsId,
+            @Size(max = 200) String storagePlace,
+            // Le document numérisé juste avant, s'il y en a un (MailController.addDraft).
+            UUID draftId
     ) {
         @AssertTrue(message = "contact manquant")
         public boolean isContactGiven() {
@@ -49,7 +55,11 @@ public final class MailRequest {
                                  @Size(max = 500) String reason) {
     }
 
-    public record Forwarding(@NotNull UUID departmentId, @NotNull LocalDate dueOn, @Size(max = 500) String instruction) {
+    public record Forwarding(@NotNull UUID departmentId, UUID assigneeId, @NotNull LocalDate dueOn,
+                             @Size(max = 500) String instruction) {
+    }
+
+    public record Assignment(@NotNull UUID accountId) {
     }
 
     public record Duplicate(@NotBlank @Size(max = 20) String originalReference, @NotBlank @Size(max = 400) String reason) {
@@ -58,11 +68,6 @@ public final class MailRequest {
     public record ScanRequirement(@NotNull Boolean required) {
     }
 
-    public record Move(@NotNull MovementKind kind, @NotBlank @Size(max = 200) String place) {
-
-        @AssertTrue(message = "la réception est notée à l'enregistrement")
-        public boolean isKindAllowed() {
-            return kind != MovementKind.RECEIVED;
-        }
+    public record Move(@NotNull UUID movementId, @NotBlank @Size(max = 200) String place) {
     }
 }

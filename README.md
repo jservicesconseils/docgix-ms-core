@@ -1,12 +1,12 @@
 # docgix-ms-core
 
-Service du courrier de DocGix : enregistrement au guichet, reçu, numérisation, suivi de l'original papier, registre, classement et transmission. Java 21 et Spring Boot, mêmes choix que [docgix-ms-identity](https://github.com/jservicesconseils/docgix-ms-identity).
+Service des documents de DocGix : courrier, contrat, facture ou toute autre pièce. Lecture du document numérisé, enregistrement au guichet, reçu, suivi de l'original papier, registre, transmission à un service ou à une personne, notifications. Java 21 et Spring Boot, mêmes choix que [docgix-ms-identity](https://github.com/jservicesconseils/docgix-ms-identity). Dans le code, un document s'appelle `Mail` et son type `RequestType`.
 
 Tickets : DFD-56 (guichet), DFD-57 (numérisation), DFD-58 (reçu), DFD-59 (registre).
 
 ## Lancer en local
 
-Il faut Java 21 et Maven. Lancer d'abord docgix-ms-identity et son Cognito simulé, puis :
+Il faut Java 21, Maven, et Tesseract pour lire les photos (`brew install tesseract tesseract-lang`, ou `apt install tesseract-ocr tesseract-ocr-fra`). Sans Tesseract, tout marche, mais seuls les PDF qui contiennent du texte préremplissent la fiche. Lancer d'abord docgix-ms-identity et son Cognito simulé, puis :
 
 ```bash
 mvn spring-boot:run   # port 8082
@@ -20,22 +20,25 @@ Chaque appel porte le jeton Cognito. Le service demande à docgix-ms-identity (`
 
 | Rôle | Droit |
 | --- | --- |
-| Administrateur | Tout, plus les services et les types de demande |
+| Administrateur | Tout, plus les listes du guichet et les agents de chaque service |
 | Agent d'accueil, superviseur | Enregistrer, numériser, classer, transmettre |
 | Auditeur | Consulter |
-| Autres rôles | Rien pour l'instant : leurs courriers arriveront avec la boîte de tâches (DFD-46) |
+| Tous les rôles | Voir les documents confiés à eux ou à leurs services, les prendre ou les confier à un collègue du service |
 
-Un courrier est toujours cherché avec l'organisation de l'appelant.
+Un document est toujours cherché avec l'organisation de l'appelant.
 
 ## Règles à connaître
 
 - **Référence** : `NVK-2026-000001`. Le début vient du nom de l'organisation et n'appartient qu'à elle ; le numéro repart à 1 chaque année. Elle ne change jamais.
-- **Statut** : calculé, jamais enregistré. Sans type ou sans service, le courrier est « à classer » ; ensuite « à transmettre », puis dans un service.
+- **Listes** : services, types, canaux, originaux, déplacements et lieux appartiennent à l'organisation. `kind` dit ce qu'un choix change dans l'application. Un choix déjà utilisé se retire, il ne se supprime pas.
+- **Lecture** : le document est numérisé d'abord (`POST /mails/drafts`), lu sur cette machine, et rien ne part ailleurs. Ce qui est lu n'est qu'une proposition. Un brouillon oublié est effacé après un jour.
+- **Destinataire** : un service, et une personne si on la connaît. Sans personne, tout le service est averti et l'un d'eux prend le document.
+- **Statut** : calculé, jamais enregistré. Sans type ou sans service, le document est « à classer » ; ensuite « à transmettre », puis dans un service.
 - **Reçu** : seule l'empreinte du code secret est gardée. Imprimer un nouveau reçu crée donc un nouveau code, et l'ancien ne vaut plus rien. Le code QR mène au portail, sans la référence ni le code.
 - **Copie numérisée** : un PDF, ou des photos JPEG assemblées en PDF. Remplacer une copie garde les précédentes.
 - **Historique** (`mail_events`) : qui, quoi, quand, pourquoi. `is_public` marque les jalons que le portail de suivi pourra montrer, sans la note ni le nom de l'agent.
 
-Les services de l'organisation sont ici parce que le courrier en a besoin dès maintenant. DFD-24 (membres, hiérarchie) décidera s'ils y restent.
+Les services de l'organisation et leurs agents sont ici parce que le guichet en a besoin dès maintenant ; les comptes restent dans docgix-ms-identity (`GET /directory`). DFD-24 (hiérarchie) décidera s'ils y restent.
 
 ## Production
 
@@ -46,6 +49,7 @@ Le bucket S3 doit être privé. Le rôle AWS du service doit autoriser `s3:PutOb
 ## Pas encore fait
 
 - Antivirus sur les copies (DFD-52) : seul le format est contrôlé. À faire avant d'ouvrir le service à de vrais clients.
-- Tâche et notification pour le service qui reçoit un courrier (DFD-46, DFD-77), transmission à un groupe ou à une personne (DFD-24).
-- Reçu envoyé par courriel, portail de suivi (DFD-62, DFD-66), clôture d'un courrier (DFD-74).
+- Notification par courriel (DFD-77) : elle n'existe que dans l'application. Signature d'un contrat (DFD-96).
+- Écriture à la main : Tesseract la lit mal, la fiche se remplit alors à la main.
+- Reçu envoyé par courriel, portail de suivi (DFD-62, DFD-66), clôture d'un document (DFD-74).
 - Jours fériés et jours ouvrables de l'organisation (DFD-23) : seuls le samedi et le dimanche sont sautés.

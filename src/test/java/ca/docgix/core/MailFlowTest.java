@@ -1,10 +1,12 @@
 package ca.docgix.core;
 
+import ca.docgix.core.caller.Colleague;
 import ca.docgix.core.caller.IdentityAccount;
 import ca.docgix.core.caller.IdentityClient;
 import ca.docgix.core.common.ApiException;
 import ca.docgix.core.mail.Mail;
 import ca.docgix.core.mail.MailRepository;
+import ca.docgix.core.reading.LetterParserTest;
 import ca.docgix.core.receipt.ReceiptCode;
 import ca.docgix.core.scan.ScannedFileTest;
 import com.jayway.jsonpath.JsonPath;
@@ -29,7 +31,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -37,6 +41,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
@@ -65,6 +71,8 @@ class MailFlowTest {
     @MockitoBean
     private IdentityClient identity;
 
+    private final Map<String, UUID> accounts = new HashMap<>();
+    private final Map<UUID, List<Colleague>> colleagues = new HashMap<>();
     private UUID organization;
     private String today;
 
@@ -120,16 +128,20 @@ class MailFlowTest {
         String form = mail();
         assertThat(register(form)).isEqualTo(register(form));
         call("agent", get("/api/v1/mails")).andExpect(jsonPath("$", hasSize(1)));
-        call("stranger", post("/api/v1/mails"), form.replaceAll("\"(requestTypeId|departmentId)\":\"[^\"]*\",", ""))
+        String theirs = form.replace(item("agent", "channels", "COUNTER"), item("stranger", "channels", "COUNTER"))
+                .replace(item("agent", "originals", "KEPT"), item("stranger", "originals", "KEPT"));
+        call("stranger", post("/api/v1/mails"), theirs.replaceAll("\"(requestTypeId|departmentId)\":\"[^\"]*\",", ""))
                 .andExpect(status().isConflict());
     }
 
     @Test
     void agentsRegisteringTogether_neverShareAReference() throws Exception {
         List<Callable<String>> tasks = new ArrayList<>();
-        String bare = mail().replaceAll("\"(requestTypeId|departmentId)\":\"[^\"]*\",", "");
         UUID fresh = UUID.randomUUID();
         member("rush", "FRONT_DESK", fresh);
+        String bare = mail().replaceAll("\"(requestTypeId|departmentId)\":\"[^\"]*\",", "")
+                .replace(item("agent", "channels", "COUNTER"), item("rush", "channels", "COUNTER"))
+                .replace(item("agent", "originals", "KEPT"), item("rush", "originals", "KEPT"));
         for (int i = 0; i < 12; i++) {
             String form = bare.replaceFirst("\"id\":\"[^\"]*\"", "\"id\":\"" + UUID.randomUUID() + "\"");
             tasks.add(() -> read(call("rush", post("/api/v1/mails"), form).andExpect(status().isCreated()),
@@ -180,7 +192,7 @@ class MailFlowTest {
         when(identity.account("agent")).thenThrow(ApiException.identityUnavailable());
         call("agent", get("/api/v1/mails")).andExpect(status().isServiceUnavailable());
         when(identity.account("admin")).thenReturn(new IdentityAccount(UUID.randomUUID(), "ORGANIZATION_ADMIN", "A",
-                false, true, new IdentityAccount.Organization(organization, "Mairie", "fr", "Africa/Lome")));
+                false, true, new IdentityAccount.Organization(organization, "Mairie", "TG", "fr", "Africa/Lome")));
         call("admin", get("/api/v1/mails")).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MFA_REQUIRED"));
     }
@@ -204,6 +216,127 @@ class MailFlowTest {
                 .andExpect(status().isUnprocessableContent());
         call("stranger", put("/api/v1/mailroom/departments/{id}", department), "{\"name\":\"X\",\"active\":true}")
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void everyList_hasItsOwnWords_andKeepsAtLeastOneChoice() throws Exception {
+        String courier = read(call("admin", post("/api/v1/mailroom/lists/CHANNELS"),
+                "{\"name\":\"Coursier\",\"kind\":\"POST\",\"active\":true}").andExpect(status().isCreated()), "$.id");
+        String id = register(mail().replace(item("agent", "channels", "COUNTER"), courier));
+        call("admin", delete("/api/v1/mailroom/lists/CHANNELS/{id}", courier)).andExpect(status().isNoContent());
+        // Le courrier garde le mot choisi, même si le choix n'existe plus.
+        call("agent", get("/api/v1/mails/{id}", id)).andExpect(jsonPath("$.channelName").value("Coursier"))
+                .andExpect(jsonPath("$.mail.channel").value("POST"));
+
+        call("admin", post("/api/v1/mailroom/lists/PLACES"), "{\"name\":\"Armoire B\",\"active\":true}")
+                .andExpect(status().isCreated());
+        call("admin", post("/api/v1/mailroom/lists/ORIGINALS"), "{\"name\":\"X\",\"kind\":\"POST\",\"active\":true}")
+                .andExpect(status().isUnprocessableContent());
+        call("agent", post("/api/v1/mailroom/lists/PLACES"), "{\"name\":\"Y\",\"active\":true}")
+                .andExpect(status().isForbidden());
+
+        for (String kind : List.of("KEPT", "RETURNED")) {
+            call("admin", delete("/api/v1/mailroom/lists/ORIGINALS/{id}", item("agent", "originals", kind)))
+                    .andExpect(status().isNoContent());
+        }
+        String last = item("agent", "originals", "NONE");
+        call("admin", delete("/api/v1/mailroom/lists/ORIGINALS/{id}", last)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_CHOICE"));
+        call("admin", put("/api/v1/mailroom/lists/ORIGINALS/{id}", last), "{\"name\":\"Non\",\"kind\":\"NONE\",\"active\":false}")
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void usedDepartment_isKept_andAnUnusedOneIsDeleted() throws Exception {
+        String used = choice("departments", 0);
+        String unused = choice("departments", 1);
+        register(mail());
+        call("admin", delete("/api/v1/mailroom/departments/{id}", used)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IN_USE"));
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", unused), json(accounts.get("agent")))
+                .andExpect(status().isNoContent());
+        call("stranger", delete("/api/v1/mailroom/departments/{id}", unused)).andExpect(status().isNotFound());
+        call("admin", delete("/api/v1/mailroom/departments/{id}", unused)).andExpect(status().isNoContent());
+        call("admin", delete("/api/v1/mailroom/request-types/{id}", choice("requestTypes", 1)))
+                .andExpect(status().isNoContent());
+    }
+
+    // --- Personnes et notifications (DFD-24)
+
+    @Test
+    void mailForAService_isAnnouncedToAllItsPeople_untilOneTakesIt() throws Exception {
+        String department = choice("departments", 0);
+        member("yao", "REQUESTER", organization);
+        member("afi", "APPROVER", organization);
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", department),
+                json(accounts.get("yao"), accounts.get("afi"))).andExpect(status().isNoContent());
+
+        String waiting = register(mail());
+        call("yao", get("/api/v1/mails/{id}", waiting)).andExpect(status().isNotFound());
+        String id = register(mail().replace("\"forward\":false", "\"forward\":true"));
+
+        for (String person : List.of("yao", "afi")) {
+            call(person, get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(1))
+                    .andExpect(jsonPath("$.items[0].mailId").value(id))
+                    .andExpect(jsonPath("$.items[0].personal").value(false));
+            call(person, get("/api/v1/mails/inbox")).andExpect(jsonPath("$.mails", hasSize(1)));
+        }
+        call("requester", get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(0));
+        call("requester", get("/api/v1/mails/{id}", id)).andExpect(status().isNotFound());
+        call("requester", put("/api/v1/mails/{id}/assignee", id), "{\"accountId\":\"%s\"}".formatted(accounts.get("requester")))
+                .andExpect(status().isNotFound());
+
+        call("yao", put("/api/v1/mails/{id}/assignee", id), "{\"accountId\":\"%s\"}".formatted(accounts.get("yao")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mail.assignee.name").value("yao"))
+                .andExpect(jsonPath("$.events[0].kind").value("ASSIGNED"));
+        call("afi", get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(0));
+        call("afi", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.mails", hasSize(0)));
+        call("afi", get("/api/v1/mails/{id}", id)).andExpect(status().isNotFound());
+        call("afi", get("/api/v1/mails")).andExpect(status().isForbidden());
+
+        call("yao", put("/api/v1/mails/{id}/assignee", id), "{\"accountId\":\"%s\"}".formatted(accounts.get("afi")))
+                .andExpect(status().isOk());
+        call("afi", get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].personal").value(true));
+        call("afi", put("/api/v1/notifications/read?mailId={id}", id)).andExpect(status().isNoContent());
+        call("afi", get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(0))
+                .andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    void personChosenAtTheDesk_mustBelongToTheService() throws Exception {
+        member("yao", "REQUESTER", organization);
+        String form = mail().replace("\"forward\":false", "\"forward\":true").replaceFirst("\\{", "{\"assigneeId\":\"%s\",".formatted(accounts.get("yao")));
+        call("agent", post("/api/v1/mails"), form).andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("NOT_A_MEMBER"));
+
+        call("admin", put("/api/v1/mailroom/people/{id}/departments", accounts.get("yao")),
+                "[\"%s\"]".formatted(choice("departments", 0))).andExpect(status().isNoContent());
+        call("admin", put("/api/v1/mailroom/people/{id}/departments", accounts.get("stranger")), "[]")
+                .andExpect(status().isNotFound());
+        String id = register(form);
+        call("yao", get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].mailId").value(id))
+                .andExpect(jsonPath("$.items[0].personal").value(true));
+    }
+
+    // --- Numériser d'abord
+
+    @Test
+    void scannedLetter_fillsTheForm_andBecomesTheFirstCopy() throws Exception {
+        byte[] letter = LetterParserTest.letter(LetterParserTest.LETTER);
+        ResultActions draft = perform("agent", multipart("/api/v1/mails/drafts")
+                .file(new MockMultipartFile("files", "lettre.pdf", null, letter))).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.suggestion.readable").value(true))
+                .andExpect(jsonPath("$.suggestion.depositorName").value("Afi Mensah"))
+                .andExpect(jsonPath("$.suggestion.depositorPhone").value("+22890123456"));
+        String form = mail().replaceFirst("\\{", "{\"draftId\":\"%s\",".formatted(read(draft, "$.id")));
+
+        String id = register(form);
+        call("agent", get("/api/v1/mails/{id}", id)).andExpect(jsonPath("$.mail.scanVersion").value(1));
+        assertThat(call("agent", get("/api/v1/mails/{id}/scans/1", id)).andReturn().getResponse()
+                .getContentAsByteArray()).isEqualTo(letter);
+        // Un document ne sert qu'à un courrier.
+        call("agent", post("/api/v1/mails"), form.replaceFirst("\"id\":\"[^\"]*\"", "\"id\":\"" + UUID.randomUUID() + "\""))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DRAFT_EXPIRED"));
     }
 
     // --- Classement et transmission (DFD-59)
@@ -304,34 +437,50 @@ class MailFlowTest {
         call("agent", put("/api/v1/mails/{id}/scan-requirement", id), "{\"required\":false}")
                 .andExpect(jsonPath("$.mail.scanRequired").value(false))
                 .andExpect(jsonPath("$.events[0].kind").value("SCAN_WAIVED"));
-        call("agent", post("/api/v1/mails/{id}/movements", id), "{\"kind\":\"HANDED_OVER\",\"place\":\"Yao Mensah\"}")
+        call("agent", post("/api/v1/mails/{id}/movements", id), "{\"movementId\":\"%s\",\"place\":\"Yao Mensah\"}".formatted(item("agent", "movements", "HANDED_OVER")))
+                .andExpect(jsonPath("$.movements[0].kindName").value("Transmis"))
                 .andExpect(jsonPath("$.movements[0].place").value("Yao Mensah"))
                 .andExpect(jsonPath("$.movements[0].by").value("agent"));
-        call("agent", post("/api/v1/mails/{id}/movements", id), "{\"kind\":\"RECEIVED\",\"place\":\"X\"}")
-                .andExpect(status().isBadRequest());
+        call("agent", post("/api/v1/mails/{id}/movements", id), "{\"movementId\":\"%s\",\"place\":\"X\"}".formatted(item("agent", "channels", "POST")))
+                .andExpect(status().isUnprocessableContent());
     }
 
     // ---
 
     private void member(String token, String role, UUID organizationId) {
-        when(identity.account(token)).thenReturn(new IdentityAccount(UUID.randomUUID(), role, token, false, false,
-                new IdentityAccount.Organization(organizationId, "Mairie de Novikopé", "fr", "Africa/Lome")));
+        UUID id = accounts.computeIfAbsent(token, name -> UUID.randomUUID());
+        when(identity.account(token)).thenReturn(new IdentityAccount(id, role, token, false, false,
+                new IdentityAccount.Organization(organizationId, "Mairie de Novikopé", "TG", "fr", "Africa/Lome")));
+        colleagues.computeIfAbsent(organizationId, any -> new ArrayList<>())
+                .add(new Colleague(id, token, "Agent", "ACTIVE"));
+        when(identity.directory(token)).thenReturn(colleagues.get(organizationId));
     }
 
     private String mail() throws Exception {
         return """
-                {"id":"%s","channel":"COUNTER","requestTypeId":"%s","departmentId":"%s","subject":"Place du marché",
-                 "receivedOn":"%s","depositorName":"Afi Mensah","depositorPhone":"+22890000000","noContact":false,
-                 "itemCount":3,"originals":"KEPT","storagePlace":"Armoire B, bac 12"}""".formatted(UUID.randomUUID(),
-                choice("requestTypes", 0), choice("departments", 0), today);
+                {"id":"%s","channelId":"%s","requestTypeId":"%s","departmentId":"%s","subject":"Place du marché",
+                 "receivedOn":"%s","depositorName":"Afi Mensah","depositorPhone":"+22890000000","noContact":false,"forward":false,
+                 "itemCount":3,"originalsId":"%s","storagePlace":"Armoire B, bac 12"}""".formatted(UUID.randomUUID(),
+                item("agent", "channels", "COUNTER"), choice("requestTypes", 0), choice("departments", 0), today,
+                item("agent", "originals", "KEPT"));
     }
 
     private String choice(String list, int index) throws Exception {
         return read(call("agent", get("/api/v1/mailroom")), "$.%s[%d].id".formatted(list, index));
     }
 
+    private String item(String token, String list, String kind) throws Exception {
+        List<String> found = JsonPath.read(call(token, get("/api/v1/mailroom")).andReturn().getResponse()
+                .getContentAsString(StandardCharsets.UTF_8), "$.%s[?(@.kind=='%s')].id".formatted(list, kind));
+        return found.getFirst();
+    }
+
     private String name(String list, int index) throws Exception {
         return read(call("agent", get("/api/v1/mailroom")), "$.%s[%d].name".formatted(list, index));
+    }
+
+    private static String json(UUID... ids) {
+        return Stream.of(ids).map(id -> "\"" + id + "\"").collect(Collectors.joining(",", "[", "]"));
     }
 
     private String register(String form) throws Exception {

@@ -36,6 +36,10 @@ docgix:
     directory: dev/data/scans
     bucket: ""
     region: ""
+  # Lecture du texte des documents numérisés, sur cette machine.
+  reading:
+    command: ${TESSERACT:tesseract}
+    languages: fra+eng
   # Valeurs par défaut : le Cognito simulé de docgix-ms-identity.
   cognito:
     region: ${COGNITO_REGION:ca-central-1}

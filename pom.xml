@@ -22,6 +22,7 @@
     <aws-sdk.version>2.61.6</aws-sdk.version>
     <pdfbox.version>3.0.8</pdfbox.version>
     <zxing.version>3.6.0</zxing.version>
+    <libphonenumber.version>9.0.46</libphonenumber.version>
   </properties>
 
   <dependencyManagement>
@@ -91,6 +92,12 @@
       <groupId>com.google.zxing</groupId>
       <artifactId>core</artifactId>
       <version>${zxing.version}</version>
+    </dependency>
+    <!-- Reconnaît un numéro de téléphone écrit dans une lettre, même sans indicatif -->
+    <dependency>
+      <groupId>com.googlecode.libphonenumber</groupId>
+      <artifactId>libphonenumber</artifactId>
+      <version>${libphonenumber.version}</version>
     </dependency>
 
     <!-- H2 en local, PostgreSQL avec le profil "prod" -->

@@ -3,9 +3,12 @@ package ca.docgix.core.setup;
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.CurrentCaller;
 import jakarta.validation.Valid;
+import ca.docgix.core.people.PeopleService;
+import ca.docgix.core.people.Person;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,7 +19,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Les réglages du bureau du courrier : lus par les agents, changés par un administrateur. */
 @RestController
@@ -37,25 +43,45 @@ public class SetupController {
         }
     }
 
-    public record MailroomResponse(List<DepartmentResponse> departments, List<RequestTypeResponse> requestTypes) {
+    public record ListItemResponse(UUID id, String name, String kind, boolean active) {
+
+        static ListItemResponse from(ListItem item) {
+            return new ListItemResponse(item.getId(), item.getName(), item.getKind(), item.isActive());
+        }
+    }
+
+    public record MailroomResponse(List<DepartmentResponse> departments, List<RequestTypeResponse> requestTypes,
+                                   List<ListItemResponse> channels, List<ListItemResponse> originals,
+                                   List<ListItemResponse> movements, List<ListItemResponse> places,
+                                   List<Person> people) {
     }
 
     private final SetupService setup;
     private final MailroomSetup mailroom;
+    private final PeopleService people;
     private final CurrentCaller current;
 
-    public SetupController(SetupService setup, MailroomSetup mailroom, CurrentCaller current) {
+    public SetupController(SetupService setup, MailroomSetup mailroom, PeopleService people,
+                           CurrentCaller current) {
         this.setup = setup;
         this.mailroom = mailroom;
+        this.people = people;
         this.current = current;
     }
 
     @GetMapping
     public MailroomResponse get(@AuthenticationPrincipal Jwt jwt) {
         Caller caller = ready(current.reader(jwt));
+        Map<MailroomList, List<ListItemResponse>> lists = setup.listItems(caller).stream().collect(
+                Collectors.groupingBy(ListItem::getList, Collectors.mapping(ListItemResponse::from,
+                        Collectors.toList())));
         return new MailroomResponse(
                 setup.departments(caller).stream().map(DepartmentResponse::from).toList(),
-                setup.requestTypes(caller).stream().map(RequestTypeResponse::from).toList());
+                setup.requestTypes(caller).stream().map(RequestTypeResponse::from).toList(),
+                lists.getOrDefault(MailroomList.CHANNELS, List.of()),
+                lists.getOrDefault(MailroomList.ORIGINALS, List.of()),
+                lists.getOrDefault(MailroomList.MOVEMENTS, List.of()),
+                lists.getOrDefault(MailroomList.PLACES, List.of()), people.people(caller));
     }
 
     @PostMapping("/departments")
@@ -82,6 +108,52 @@ public class SetupController {
     public RequestTypeResponse updateRequestType(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                                  @Valid @RequestBody SetupRequest.RequestTypeDetails details) {
         return RequestTypeResponse.from(setup.saveRequestType(ready(current.admin(jwt)), id, details));
+    }
+
+    @DeleteMapping("/departments/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteDepartment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        setup.deleteDepartment(current.admin(jwt), id);
+    }
+
+    @DeleteMapping("/request-types/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteRequestType(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        setup.deleteRequestType(current.admin(jwt), id);
+    }
+
+    @PutMapping("/departments/{id}/members")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void setMembers(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Set<UUID> accountIds) {
+        people.setMembers(ready(current.admin(jwt)), id, accountIds);
+    }
+
+    @PutMapping("/people/{id}/departments")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void setDepartments(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                               @RequestBody Set<UUID> departmentIds) {
+        people.setDepartments(ready(current.admin(jwt)), id, departmentIds);
+    }
+
+    @PostMapping("/lists/{list}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ListItemResponse addListItem(@AuthenticationPrincipal Jwt jwt, @PathVariable MailroomList list,
+                                        @Valid @RequestBody SetupRequest.ListItemDetails details) {
+        return ListItemResponse.from(setup.saveListItem(ready(current.admin(jwt)), list, null, details));
+    }
+
+    @PutMapping("/lists/{list}/{id}")
+    public ListItemResponse updateListItem(@AuthenticationPrincipal Jwt jwt, @PathVariable MailroomList list,
+                                           @PathVariable UUID id,
+                                           @Valid @RequestBody SetupRequest.ListItemDetails details) {
+        return ListItemResponse.from(setup.saveListItem(ready(current.admin(jwt)), list, id, details));
+    }
+
+    @DeleteMapping("/lists/{list}/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteListItem(@AuthenticationPrincipal Jwt jwt, @PathVariable MailroomList list,
+                               @PathVariable UUID id) {
+        setup.deleteListItem(current.admin(jwt), list, id);
     }
 
     private Caller ready(Caller caller) {

@@ -4,6 +4,7 @@ import ca.docgix.core.common.ApiException;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -13,6 +14,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Demande à docgix-ms-identity qui se cache derrière un jeton. Le jeton seul ne
@@ -42,10 +44,19 @@ public class IdentityClient {
         return accounts.get(token, this::fetch);
     }
 
+    /** Tous les comptes de l'organisation. Pas de copie gardée : un collègue invité à l'instant doit y être. */
+    public List<Colleague> directory(String token) {
+        return get("/directory", token, new ParameterizedTypeReference<>() {
+        });
+    }
+
     private IdentityAccount fetch(String token) {
+        return get("/me", token, ParameterizedTypeReference.forType(IdentityAccount.class));
+    }
+
+    private <T> T get(String path, String token, ParameterizedTypeReference<T> type) {
         try {
-            return http.get().uri("/me").headers(headers -> headers.setBearerAuth(token))
-                    .retrieve().body(IdentityAccount.class);
+            return http.get().uri(path).headers(headers -> headers.setBearerAuth(token)).retrieve().body(type);
         } catch (RestClientResponseException e) {
             throw refused(e);
         } catch (RestClientException e) {

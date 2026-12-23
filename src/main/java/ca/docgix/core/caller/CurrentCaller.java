@@ -8,15 +8,14 @@ import java.time.ZoneId;
 import java.util.Set;
 
 /**
- * Qui appelle, et avec quel droit. Les autres rôles n'ont pas accès au registre :
- * ils recevront leurs courriers dans leur boîte de tâches (DFD-46).
+ * Qui appelle, et avec quel droit.
  */
 @Component
 public class CurrentCaller {
 
     private static final String ADMIN = "ORGANIZATION_ADMIN";
-    private static final Set<String> MAIL_AGENTS = Set.of(ADMIN, "FRONT_DESK", "SUPERVISOR");
-    private static final Set<String> READERS = Set.of(ADMIN, "FRONT_DESK", "SUPERVISOR", "AUDITOR");
+    static final Set<String> MAIL_AGENTS = Set.of(ADMIN, "FRONT_DESK", "SUPERVISOR");
+    static final Set<String> READERS = Set.of(ADMIN, "FRONT_DESK", "SUPERVISOR", "AUDITOR");
 
     private final IdentityClient identity;
 
@@ -38,16 +37,23 @@ public class CurrentCaller {
         return withRole(jwt, READERS);
     }
 
+    /** Tout membre d'une organisation : il voit les courriers adressés à lui ou à son service. */
+    public Caller member(Jwt jwt) {
+        return withRole(jwt, null);
+    }
+
+    /** {@code roles} nul : n'importe quel rôle. */
     private Caller withRole(Jwt jwt, Set<String> roles) {
         IdentityAccount account = identity.account(jwt.getTokenValue());
         IdentityAccount.Organization organization = account.organization();
-        if (organization == null || !roles.contains(account.role())) {
+        if (organization == null || (roles != null && !roles.contains(account.role()))) {
             throw ApiException.forbidden();
         }
         if (account.mfaRequired() && !account.mfaEnabled()) {
             throw ApiException.mfaRequired();
         }
         return new Caller(account.id(), account.fullName(), organization.id(), organization.name(),
-                organization.language(), ZoneId.of(organization.timeZone()));
+                organization.language(), ZoneId.of(organization.timeZone()),
+                organization.countryCode(), account.role(), jwt.getTokenValue());
     }
 }

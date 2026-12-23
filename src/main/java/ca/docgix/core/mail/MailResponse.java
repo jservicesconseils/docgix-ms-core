@@ -1,5 +1,7 @@
 package ca.docgix.core.mail;
 
+import ca.docgix.core.people.Person;
+import ca.docgix.core.reading.Suggestion;
 import ca.docgix.core.setup.Department;
 import ca.docgix.core.setup.RequestType;
 
@@ -15,6 +17,8 @@ public record MailResponse(
         MailChannel channel,
         Choice requestType,
         Choice department,
+        // Nul : tout le service le voit.
+        Choice assignee,
         String subject,
         LocalDate receivedOn,
         Instant registeredAt,
@@ -39,7 +43,9 @@ public record MailResponse(
 
     static MailResponse from(Mail mail, LocalDate today) {
         return new MailResponse(mail.getId(), mail.getReference(), mail.getChannel(),
-                Choice.from(mail.getRequestType()), Choice.from(mail.getDepartment()), mail.getSubject(),
+                Choice.from(mail.getRequestType()), Choice.from(mail.getDepartment()),
+                mail.getAssigneeId() == null ? null : new Choice(mail.getAssigneeId(), mail.getAssigneeName()),
+                mail.getSubject(),
                 mail.getReceivedOn(), mail.getRegisteredAt(), mail.getDepositorName(), mail.getStatus(),
                 mail.getDueOn(), mail.isLate(today), mail.isScanRequired(), mail.getScanVersion());
     }
@@ -48,10 +54,13 @@ public record MailResponse(
     public record Details(
             MailResponse mail,
             String registeredBy,
+            // Le mot de l'organisation ; nul sur un courrier d'avant les listes modifiables.
+            String channelName,
             String depositorPhone,
             String depositorEmail,
             int itemCount,
             Originals originals,
+            String originalsName,
             String duplicateOf,
             int receiptCount,
             List<Event> events,
@@ -60,18 +69,20 @@ public record MailResponse(
     ) {
     }
 
-    public record Event(MailEventKind kind, Instant at, String by, String requestType, String department, String note) {
+    public record Event(MailEventKind kind, Instant at, String by, String requestType, String department,
+                        String assignee, String note) {
 
         static Event from(MailEvent event) {
             return new Event(event.getKind(), event.getAt(), event.getByName(), event.getRequestType(),
-                    event.getDepartment(), event.getNote());
+                    event.getDepartment(), event.getAssignee(), event.getNote());
         }
     }
 
-    public record Move(MovementKind kind, String place, Instant at, String by) {
+    public record Move(MovementKind kind, String kindName, String place, Instant at, String by) {
 
         static Move from(Movement movement) {
-            return new Move(movement.getKind(), movement.getPlace(), movement.getAt(), movement.getByName());
+            return new Move(movement.getKind(), movement.getKindName(), movement.getPlace(), movement.getAt(),
+                    movement.getByName());
         }
     }
 
@@ -81,5 +92,13 @@ public record MailResponse(
             return new Copy(scan.getVersion(), scan.getPageCount(), scan.getSizeBytes(), scan.getAt(),
                     scan.getByName());
         }
+    }
+
+    /** Ce qui attend l'appelant, avec ceux à qui il peut le confier. */
+    public record Inbox(List<Choice> departments, List<MailResponse> mails, List<Person> colleagues) {
+    }
+
+    /** Un document numérisé avant l'enregistrement, avec ce qui y a été lu. */
+    public record Draft(UUID id, int pageCount, Suggestion suggestion) {
     }
 }
