@@ -1,0 +1,23 @@
+package ca.docgix.core.mail;
+
+/** Les étapes de l'historique. Seules celles marquées publiques pourront être montrées au déposant (DFD-61, DFD-63). */
+public enum MailEventKind {
+    RECEIVED(true),
+    CLASSIFIED(false),
+    FORWARDED(true),
+    RECEIPT_ISSUED(false),
+    SCAN_WAIVED(false),
+    SCAN_REQUESTED(false),
+    DUPLICATE_LINKED(false),
+    DUPLICATE_UNLINKED(false);
+
+    private final boolean isPublic;
+
+    MailEventKind(boolean isPublic) {
+        this.isPublic = isPublic;
+    }
+
+    public boolean isPublic() {
+        return isPublic;
+    }
+}

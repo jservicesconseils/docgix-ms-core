@@ -1,0 +1,133 @@
+package ca.docgix.core.mail;
+
+import ca.docgix.core.caller.Caller;
+import ca.docgix.core.caller.CurrentCaller;
+import ca.docgix.core.receipt.ReceiptLanguage;
+import ca.docgix.core.setup.MailroomSetup;
+import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** Le registre du courrier d'une organisation. Réservé à ses membres ; le portail public aura sa propre API (DFD-62). */
+@RestController
+@RequestMapping("/api/v1/mails")
+public class MailController {
+
+    private final MailService mails;
+    private final ScanService scans;
+    private final MailroomSetup mailroom;
+    private final CurrentCaller current;
+
+    public MailController(MailService mails, ScanService scans, MailroomSetup mailroom, CurrentCaller current) {
+        this.mails = mails;
+        this.scans = scans;
+        this.mailroom = mailroom;
+        this.current = current;
+    }
+
+    @GetMapping
+    public List<MailResponse> list(@AuthenticationPrincipal Jwt jwt) {
+        return mails.list(current.reader(jwt));
+    }
+
+    @GetMapping("/{id}")
+    public MailResponse.Details get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return mails.details(current.reader(jwt), id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public MailResponse.Details register(@AuthenticationPrincipal Jwt jwt,
+                                         @Valid @RequestBody MailRequest.Registration request) {
+        Caller agent = current.mailAgent(jwt);
+        mailroom.ensureReady(agent);
+        return mails.register(agent, request);
+    }
+
+    @PutMapping("/{id}/classification")
+    public MailResponse.Details classify(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                         @Valid @RequestBody MailRequest.Classification request) {
+        return mails.classify(current.mailAgent(jwt), id, request);
+    }
+
+    @PostMapping("/{id}/forwardings")
+    public MailResponse.Details forward(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                        @Valid @RequestBody MailRequest.Forwarding request) {
+        return mails.forward(current.mailAgent(jwt), id, request);
+    }
+
+    @PutMapping("/{id}/duplicate")
+    public MailResponse.Details linkDuplicate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                              @Valid @RequestBody MailRequest.Duplicate request) {
+        return mails.linkDuplicate(current.mailAgent(jwt), id, request);
+    }
+
+    @DeleteMapping("/{id}/duplicate")
+    public MailResponse.Details unlinkDuplicate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return mails.unlinkDuplicate(current.mailAgent(jwt), id);
+    }
+
+    @PostMapping("/{id}/movements")
+    public MailResponse.Details move(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                     @Valid @RequestBody MailRequest.Move request) {
+        return mails.move(current.mailAgent(jwt), id, request);
+    }
+
+    /** Un PDF à imprimer. Le code secret n'existe que dans cette réponse. */
+    @PostMapping("/{id}/receipts")
+    public ResponseEntity<byte[]> issueReceipt(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                               @RequestParam ReceiptLanguage language) {
+        return pdf(mails.issueReceipt(current.mailAgent(jwt), id, language));
+    }
+
+    @PutMapping("/{id}/scan-requirement")
+    public MailResponse.Details requireScan(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                            @Valid @RequestBody MailRequest.ScanRequirement request) {
+        return mails.requireScan(current.mailAgent(jwt), id, request.required());
+    }
+
+    /** Un PDF, ou plusieurs photos JPEG dans l'ordre des pages. */
+    @PostMapping(path = "/{id}/scans", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public MailResponse.Details addScan(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                        @RequestParam List<MultipartFile> files) throws IOException {
+        Caller agent = current.mailAgent(jwt);
+        List<byte[]> parts = new ArrayList<>();
+        for (MultipartFile file : files) {
+            parts.add(file.getBytes());
+        }
+        scans.add(agent, id, parts);
+        return mails.details(agent, id);
+    }
+
+    @GetMapping("/{id}/scans/{version}")
+    public ResponseEntity<byte[]> scan(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                       @PathVariable int version) {
+        return pdf(scans.content(current.reader(jwt), id, version));
+    }
+
+    private static ResponseEntity<byte[]> pdf(byte[] content) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).cacheControl(CacheControl.noStore())
+                .body(content);
+    }
+}

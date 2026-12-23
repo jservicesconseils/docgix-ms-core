@@ -1,0 +1,262 @@
+package ca.docgix.core.mail;
+
+import ca.docgix.core.caller.Caller;
+import ca.docgix.core.setup.Department;
+import ca.docgix.core.setup.RequestType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
+/** Un courrier enregistré. Sa référence ne change jamais, même s'il change de service. */
+@Entity
+@Table(name = "mails")
+public class Mail {
+
+    @Id
+    private UUID id;
+
+    @Column(nullable = false, updatable = false)
+    private UUID organizationId;
+
+    @Column(nullable = false, updatable = false)
+    private String reference;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private MailChannel channel;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "request_type_id")
+    private RequestType requestType;
+
+    /** Le service destinataire ; après une transmission, celui qui a le courrier. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_id")
+    private Department department;
+
+    @Column(nullable = false)
+    private String subject;
+
+    @Column(nullable = false)
+    private LocalDate receivedOn;
+
+    @Column(nullable = false, updatable = false)
+    private Instant registeredAt;
+
+    @Column(nullable = false, updatable = false)
+    private UUID registeredBy;
+
+    @Column(nullable = false, updatable = false)
+    private String registeredByName;
+
+    @Column(nullable = false)
+    private String depositorName;
+
+    private String depositorPhone;
+
+    private String depositorEmail;
+
+    @Column(nullable = false)
+    private int itemCount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private Originals originals;
+
+    /** Avant la transmission : le jour où il faut l'avoir transmis. Ensuite : le jour où le service doit l'avoir traité. */
+    @Column(nullable = false)
+    private LocalDate dueOn;
+
+    private Instant forwardedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "duplicate_of")
+    private Mail duplicateOf;
+
+    @Column(nullable = false)
+    private boolean scanRequired;
+
+    /** Numéro de la dernière copie numérisée ; 0 s'il n'y en a pas. */
+    @Column(nullable = false)
+    private int scanVersion;
+
+    @Column(nullable = false)
+    private int receiptCount;
+
+    private String receiptCodeHash;
+
+    protected Mail() {
+    }
+
+    Mail(String reference, RequestType requestType, Department department, MailRequest.Registration details,
+         Caller agent, Instant now) {
+        this.id = details.id();
+        this.organizationId = agent.organizationId();
+        this.reference = reference;
+        this.channel = details.channel();
+        this.requestType = requestType;
+        this.department = department;
+        this.subject = details.subject().trim();
+        this.receivedOn = details.receivedOn();
+        this.registeredAt = now;
+        this.registeredBy = agent.accountId();
+        this.registeredByName = agent.fullName();
+        this.depositorName = details.depositorName().trim();
+        this.depositorPhone = details.depositorPhone();
+        this.depositorEmail = details.depositorEmail();
+        this.itemCount = details.itemCount();
+        this.originals = details.originals();
+        this.dueOn = nextWeekday(agent.today());
+        this.scanRequired = true;
+    }
+
+    /** Les jours fériés et les jours ouvrables de l'organisation viendront avec DFD-23. */
+    private static LocalDate nextWeekday(LocalDate day) {
+        LocalDate next = day.plusDays(1);
+        while (next.getDayOfWeek() == DayOfWeek.SATURDAY || next.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            next = next.plusDays(1);
+        }
+        return next;
+    }
+
+    void classify(RequestType requestType, Department department) {
+        this.requestType = requestType;
+        this.department = department;
+    }
+
+    void forward(Department department, LocalDate dueOn, Instant now) {
+        this.department = department;
+        this.dueOn = dueOn;
+        this.forwardedAt = now;
+    }
+
+    void linkTo(Mail original) {
+        this.duplicateOf = original;
+    }
+
+    void requireScan(boolean required) {
+        this.scanRequired = required;
+    }
+
+    int nextScanVersion() {
+        return ++scanVersion;
+    }
+
+    void issueReceipt(String codeHash) {
+        this.receiptCodeHash = codeHash;
+        this.receiptCount++;
+    }
+
+    public MailStatus getStatus() {
+        if (duplicateOf != null) {
+            return MailStatus.DUPLICATE;
+        }
+        if (forwardedAt != null) {
+            return MailStatus.FORWARDED;
+        }
+        return isClassified() ? MailStatus.TO_FORWARD : MailStatus.TO_CLASSIFY;
+    }
+
+    public boolean isClassified() {
+        return requestType != null && department != null;
+    }
+
+    public boolean isLate(LocalDate today) {
+        return duplicateOf == null && dueOn.isBefore(today);
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
+
+    public String getReference() {
+        return reference;
+    }
+
+    public MailChannel getChannel() {
+        return channel;
+    }
+
+    public RequestType getRequestType() {
+        return requestType;
+    }
+
+    public Department getDepartment() {
+        return department;
+    }
+
+    public String getSubject() {
+        return subject;
+    }
+
+    public LocalDate getReceivedOn() {
+        return receivedOn;
+    }
+
+    public Instant getRegisteredAt() {
+        return registeredAt;
+    }
+
+    public String getRegisteredByName() {
+        return registeredByName;
+    }
+
+    public String getDepositorName() {
+        return depositorName;
+    }
+
+    public String getDepositorPhone() {
+        return depositorPhone;
+    }
+
+    public String getDepositorEmail() {
+        return depositorEmail;
+    }
+
+    public int getItemCount() {
+        return itemCount;
+    }
+
+    public Originals getOriginals() {
+        return originals;
+    }
+
+    public LocalDate getDueOn() {
+        return dueOn;
+    }
+
+    public Mail getDuplicateOf() {
+        return duplicateOf;
+    }
+
+    public boolean isScanRequired() {
+        return scanRequired;
+    }
+
+    public int getScanVersion() {
+        return scanVersion;
+    }
+
+    public int getReceiptCount() {
+        return receiptCount;
+    }
+
+    public String getReceiptCodeHash() {
+        return receiptCodeHash;
+    }
+}

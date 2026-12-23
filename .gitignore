@@ -1,0 +1,17 @@
+target/
+*.class
+
+# Secrets
+.env
+*.pem
+*.p12
+
+# Éditeurs, OS, journaux
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
+
+# Base et fichiers de test, gardés sur le poste
+dev/data/

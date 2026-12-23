@@ -1,0 +1,25 @@
+# Aucune valeur par défaut ici : une variable manquante doit empêcher le
+# démarrage plutôt que de retomber sur les réglages locaux.
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?currentSchema=core
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    schemas: core
+
+docgix:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  identity:
+    url: ${IDENTITY_URL}
+  receipt:
+    tracking-url: ${TRACKING_URL}
+  storage:
+    bucket: ${SCANS_BUCKET}
+    region: ${SCANS_BUCKET_REGION}
+  cognito:
+    region: ${COGNITO_REGION}
+    user-pool-id: ${COGNITO_USER_POOL_ID}
+    client-id: ${COGNITO_CLIENT_ID}
+    endpoint: ""
