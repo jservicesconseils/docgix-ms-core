@@ -449,6 +449,9 @@ public class MailService {
         if (request.dueOn().isBefore(agent.today())) {
             throw ApiException.pastDueDate();
         }
+        if (mail.isToSign() && !agent.managesAllMail()) {
+            throw ApiException.signatureRequired();
+        }
         Department department = activeDepartment(agent, request.departmentId());
         mail.assign(request.assigneeId() == null ? null
                 : people.requireMember(agent, department.getId(), request.assigneeId()));
