@@ -92,7 +92,7 @@ public final class SignaturePage {
         row(texts.document, content.reference());
         row(texts.subject, content.subject());
         row(texts.identity, texts.code + content.email());
-        row(texts.signature, content.ink().drawing() == null ? texts.typed : texts.drawn);
+        row(texts.signature, texts.source(content.ink().source()));
         row(texts.version, String.valueOf(content.version()));
         row(texts.fingerprint, content.sha256());
         row(texts.ip, content.ip());

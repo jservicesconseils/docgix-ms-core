@@ -36,17 +36,19 @@ public class SignatureService {
     private final ScanRepository scans;
     private final SignatureRepository signatures;
     private final SignatureCodeRepository codes;
+    private final SavedSignatureRepository saved;
     private final ScanStorage storage;
     private final Mailer mailer;
     private final TransactionTemplate transaction;
 
     public SignatureService(MailService mails, ScanRepository scans, SignatureRepository signatures,
-                            SignatureCodeRepository codes, ScanStorage storage, Mailer mailer,
+                            SignatureCodeRepository codes, SavedSignatureRepository saved, ScanStorage storage, Mailer mailer,
                             TransactionTemplate transaction) {
         this.mails = mails;
         this.scans = scans;
         this.signatures = signatures;
         this.codes = codes;
+        this.saved = saved;
         this.storage = storage;
         this.mailer = mailer;
         this.transaction = transaction;
@@ -82,8 +84,7 @@ public class SignatureService {
 
     /** Le PDF est fabriqué et déposé hors transaction ; tout est revérifié avant de l'enregistrer. */
     public void sign(Caller signer, UUID mailId, MailRequest.Signing request, Signature.Origin origin) {
-        SignatureInk ink = request.image() == null ? SignatureInk.typed(request.typedName())
-                : SignatureInk.drawn(request.image());
+        SignatureInk ink = ink(signer, request);
         // Sans exception dans la transaction : un mauvais essai doit rester compté.
         Optional<ApiException> refusal = transaction.execute(status -> check(signer, mailId, request));
         refusal.ifPresent(e -> {
@@ -110,13 +111,22 @@ public class SignatureService {
                 int version = current.nextScanVersion();
                 scans.save(new Scan(mailId, version, key, signed, signer, now));
                 signatures.save(new Signature(mailId, read, version, mails.plannedPosition(current), signer,
-                        ink.method(), origin, now));
+                        ink.source(), origin, now));
                 mails.signed(current, signer, now);
             });
         } catch (RuntimeException e) {
             storage.delete(key);
             throw e;
         }
+    }
+
+    private SignatureInk ink(Caller signer, MailRequest.Signing request) {
+        if (request.usesSaved()) {
+            return saved.findById(signer.accountId()).map(signature -> SignatureInk.saved(signature.getImage()))
+                    .orElseThrow(ApiException::invalidSignature);
+        }
+        return request.image() == null ? SignatureInk.typed(request.typedName())
+                : SignatureInk.drawn(request.image(), request.isImported() ? SignatureInk.Source.IMPORTED : SignatureInk.Source.DRAWN);
     }
 
     private Optional<ApiException> check(Caller signer, UUID mailId, MailRequest.Signing request) {

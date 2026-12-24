@@ -57,7 +57,7 @@ public class Signature {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
-    private SignatureInk.Method method;
+    private SignatureInk.Source source;
 
     @Column(updatable = false)
     private String ip;
@@ -73,7 +73,7 @@ public class Signature {
     protected Signature() {
     }
 
-    Signature(UUID mailId, Scan signed, int version, Integer routePosition, Caller signer, SignatureInk.Method method,
+    Signature(UUID mailId, Scan signed, int version, Integer routePosition, Caller signer, SignatureInk.Source source,
               Origin origin, Instant now) {
         this.id = UUID.randomUUID();
         this.mailId = mailId;
@@ -85,7 +85,7 @@ public class Signature {
         this.signerName = signer.fullName();
         this.jobTitle = signer.jobTitle();
         this.email = signer.email();
-        this.method = method;
+        this.source = source;
         this.ip = origin.ip();
         this.userAgent = origin.userAgent();
         this.signedAt = now;
