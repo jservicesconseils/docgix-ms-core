@@ -2,6 +2,7 @@ package ca.docgix.core.mail;
 
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.common.ApiException;
+import ca.docgix.core.common.WorkDays;
 import ca.docgix.core.notification.NotificationService;
 import ca.docgix.core.people.PeopleService;
 import ca.docgix.core.receipt.ReceiptCode;
@@ -118,12 +119,12 @@ public class MailService {
                 people.people(caller));
     }
 
-    /** À finir avant demain soir, ou déjà en retard : l'appelant est prévenu avant l'échéance, pas après. */
+    /** À finir d'ici le prochain jour ouvrable, ou déjà en retard : l'appelant est prévenu avant l'échéance, pas après. */
     @Transactional(readOnly = true)
     public List<MailResponse> dueSoon(Caller caller) {
-        LocalDate tomorrow = caller.today().plusDays(1);
+        LocalDate nextDay = WorkDays.after(caller.today(), 1);
         return mails.inbox(caller.organizationId(), caller.accountId(), people.departmentsOf(caller)).stream()
-                .filter(mail -> !mail.getDueOn().isAfter(tomorrow))
+                .filter(mail -> !mail.getDueOn().isAfter(nextDay))
                 .map(mail -> MailResponse.from(mail, caller.today())).toList();
     }
 
@@ -185,7 +186,7 @@ public class MailService {
         UUID wanted = step.getAssigneeId() == null ? chosen : step.getAssigneeId();
         mail.assign(wanted == null ? null : people.findMember(by, department.getId(), wanted).orElse(null));
         mail.reach(step.getPosition());
-        send(mail, department, by.today().plusDays(step.getDays()), step.getAction(), true, null, by, now);
+        send(mail, department, WorkDays.after(by.today(), step.getDays()), step.getAction(), true, null, by, now);
     }
 
     /** Le circuit du type est copié à la première transmission. */
@@ -262,8 +263,8 @@ public class MailService {
             } else if (department == null) {
                 throw ApiException.notClassified();
             } else {
-                send(mail, department, agent.today().plusDays(type.getProcessingDays()), null, false, null, agent,
-                        now);
+                send(mail, department, WorkDays.after(agent.today(), type.getProcessingDays()), null, false, null,
+                        agent, now);
             }
         }
         return details(mail, agent);

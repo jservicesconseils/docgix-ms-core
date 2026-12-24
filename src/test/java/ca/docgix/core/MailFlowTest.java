@@ -4,6 +4,7 @@ import ca.docgix.core.caller.Colleague;
 import ca.docgix.core.caller.IdentityAccount;
 import ca.docgix.core.caller.IdentityClient;
 import ca.docgix.core.common.ApiException;
+import ca.docgix.core.common.WorkDays;
 import ca.docgix.core.mail.Mail;
 import ca.docgix.core.mail.MailRepository;
 import ca.docgix.core.reading.LetterParserTest;
@@ -305,7 +306,7 @@ class MailFlowTest {
     }
 
     private String inDays(int days) {
-        return LocalDate.parse(today).plusDays(days).toString();
+        return WorkDays.after(LocalDate.parse(today), days).toString();
     }
 
     private String step(String action, String department, String person, int days) {

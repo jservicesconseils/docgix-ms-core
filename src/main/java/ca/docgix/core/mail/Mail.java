@@ -2,6 +2,7 @@ package ca.docgix.core.mail;
 
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.Colleague;
+import ca.docgix.core.common.WorkDays;
 import ca.docgix.core.setup.Department;
 import ca.docgix.core.setup.ListItem;
 import ca.docgix.core.setup.RequestType;
@@ -15,7 +16,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -142,17 +142,8 @@ public class Mail {
         this.itemCount = details.itemCount();
         this.originals = Originals.valueOf(originals.getKind());
         this.originalsName = originals.getName();
-        this.dueOn = nextWeekday(agent.today());
+        this.dueOn = WorkDays.after(agent.today(), 1);
         this.scanRequired = true;
-    }
-
-    /** Les jours fériés et les jours ouvrables de l'organisation viendront avec DFD-23. */
-    private static LocalDate nextWeekday(LocalDate day) {
-        LocalDate next = day.plusDays(1);
-        while (next.getDayOfWeek() == DayOfWeek.SATURDAY || next.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            next = next.plusDays(1);
-        }
-        return next;
     }
 
     void classify(RequestType requestType, Department department) {
@@ -166,7 +157,7 @@ public class Mail {
     /** {@code registeredOn} : le délai du type court depuis l'enregistrement. */
     void forward(Department department, LocalDate dueOn, LocalDate registeredOn, Instant now) {
         if (finalDueOn == null) {
-            this.finalDueOn = registeredOn.plusDays(requestType.getProcessingDays());
+            this.finalDueOn = WorkDays.after(registeredOn, requestType.getProcessingDays());
         }
         this.completedAt = null;
         this.department = department;
@@ -227,7 +218,7 @@ public class Mail {
     }
 
     public boolean isLate(LocalDate today) {
-        return duplicateOf == null && completedAt == null && dueOn.isBefore(today);
+        return duplicateOf == null && completedAt == null && WorkDays.between(dueOn, today) > 0;
     }
 
     public UUID getId() {

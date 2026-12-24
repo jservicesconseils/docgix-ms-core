@@ -16,7 +16,7 @@ class JourneyTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 3, 20);
 
     @Test
-    void daysAreCountedOnTheCalendarOfTheOrganization_andLateDaysAfterTheDueDate() {
+    void workDaysAreCountedInTheZoneOfTheOrganization_andLateDaysAfterTheDueDate() {
         // 23 h 30 à Montréal le 2, déjà le 3 en temps universel.
         Stay done = stay("2026-03-03T04:30:00Z", LocalDate.of(2026, 3, 5), "2026-03-09T15:00:00Z");
         Stay inTime = stay("2026-03-09T15:00:00Z", LocalDate.of(2026, 3, 12), "2026-03-09T18:00:00Z");
@@ -30,9 +30,9 @@ class JourneyTest {
         Journey journey = Journey.of(mail, List.of(done, inTime, current), List.of(), ZoneId.of("America/Toronto"),
                 TODAY);
 
-        assertThat(journey.steps()).extracting(Journey.Step::days).containsExactly(7, 0, 11);
-        assertThat(journey.steps()).extracting(Journey.Step::lateDays).containsExactly(4, 0, 2);
-        assertThat(journey.days()).isEqualTo(18);
+        assertThat(journey.steps()).extracting(Journey.Step::days).containsExactly(5, 0, 9);
+        assertThat(journey.steps()).extracting(Journey.Step::lateDays).containsExactly(2, 0, 2);
+        assertThat(journey.days()).isEqualTo(14);
         assertThat(journey.lateDays()).isZero();
     }
 

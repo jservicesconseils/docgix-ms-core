@@ -1,15 +1,16 @@
 package ca.docgix.core.mail;
 
+import ca.docgix.core.common.WorkDays;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Le parcours d'un document : chez qui il a été, combien de jours, et ce qui
- * l'attend. Les jours sont ceux du calendrier de l'organisation, week-ends compris.
+ * l'attend. Les jours sont des jours ouvrables, dans le fuseau de l'organisation.
  *
  * @param route       vrai si le document suit un circuit défini pour son type
  * @param days        jours depuis la réception, ou jusqu'à la fin
@@ -38,7 +39,7 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
             steps.add(new Step(stay.getDepartment(), stay.getAssignee(), stay.getAction(), stay.isPlanned(),
                     stay.getInstruction(), stay.getStartedAt(), stay.getStartedByName(), stay.getDueOn(),
                     stay.getEndedAt(), stay.getEndedByName(), stay.getNote(),
-                    between(day(stay.getStartedAt(), zone), end), between(stay.getDueOn(), end)));
+                    WorkDays.between(day(stay.getStartedAt(), zone), end), WorkDays.between(stay.getDueOn(), end)));
         }
 
         List<Next> upcoming = new ArrayList<>();
@@ -47,7 +48,7 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
         if (mail.getStatus() == MailStatus.FORWARDED) {
             for (PlannedStep step : plan) {
                 if (step.getPosition() > mail.getRoutePosition()) {
-                    expected = expected.plusDays(step.getDays());
+                    expected = WorkDays.after(expected, step.getDays());
                     upcoming.add(new Next(step.getDepartment().getName(), step.getAssigneeName(), step.getAction(),
                             step.getDays(), expected));
                 }
@@ -56,17 +57,12 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
 
         Instant completedAt = mail.getCompletedAt();
         LocalDate end = completedAt == null ? today : day(completedAt, zone);
-        return new Journey(!plan.isEmpty(), between(day(mail.getRegisteredAt(), zone), end), mail.getFinalDueOn(),
-                mail.getFinalDueOn() == null ? 0 : between(mail.getFinalDueOn(), end),
+        return new Journey(!plan.isEmpty(), WorkDays.between(day(mail.getRegisteredAt(), zone), end), mail.getFinalDueOn(),
+                mail.getFinalDueOn() == null ? 0 : WorkDays.between(mail.getFinalDueOn(), end),
                 plan.isEmpty() || completedAt != null ? null : expected, completedAt, steps, upcoming);
     }
 
     private static LocalDate day(Instant at, ZoneId zone) {
         return at.atZone(zone).toLocalDate();
-    }
-
-    /** Jamais négatif : finir avant l'échéance n'est pas un retard. */
-    private static int between(LocalDate from, LocalDate to) {
-        return (int) Math.max(0, ChronoUnit.DAYS.between(from, to));
     }
 }

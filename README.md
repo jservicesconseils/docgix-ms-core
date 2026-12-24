@@ -34,8 +34,8 @@ Un document est toujours cherché avec l'organisation de l'appelant.
 - **Lecture** : le document est numérisé d'abord (`POST /mails/drafts`), lu sur cette machine, et rien ne part ailleurs. Ce qui est lu n'est qu'une proposition. Un brouillon oublié est effacé après un jour.
 - **Destinataire** : un service, et une personne si on la connaît. Sans personne, tout le service est averti et l'un d'eux prend le document.
 - **Circuit** (`route_steps`) : les étapes d'un type de document (quoi faire, quel service, quelle personne, combien de jours). Le délai du type est leur somme. Le circuit est copié sur le document à la première transmission (`planned_steps`) : le modifier ensuite ne change que les suivants. Un document sorti du circuit revient ensuite à l'étape quittée. Marquer « traité » mène à l'étape suivante, puis à la fin.
-- **Parcours** (`stays`) : chaque passage chez quelqu'un, avec sa date de début, son échéance et sa fin. Les jours et les retards se calculent à la lecture, en jours du calendrier dans le fuseau de l'organisation. Qui a eu le document peut en suivre la suite.
-- **Rappel** : à partir de la veille de l'échéance, `GET /notifications` ajoute le document dans `dueSoon`.
+- **Parcours** (`stays`) : chaque passage chez quelqu'un, avec sa date de début, son échéance et sa fin. Les jours et les retards se calculent à la lecture, en jours ouvrables (`WorkDays`), dans le fuseau de l'organisation. Qui a eu le document peut en suivre la suite.
+- **Rappel** : à partir du jour ouvrable qui précède l'échéance, `GET /notifications` ajoute le document dans `dueSoon`.
 - **Statut** : calculé, jamais enregistré. Sans type ou sans service, le document est « à classer » ; ensuite « à transmettre », puis dans un service, puis « traité ».
 - **Reçu** : seule l'empreinte du code secret est gardée. Imprimer un nouveau reçu crée donc un nouveau code, et l'ancien ne vaut plus rien. Le code QR mène au portail, sans la référence ni le code.
 - **Copie numérisée** : un PDF, ou des photos JPEG assemblées en PDF. Remplacer une copie garde les précédentes.
@@ -55,4 +55,4 @@ Le bucket S3 doit être privé. Le rôle AWS du service doit autoriser `s3:PutOb
 - Notification par courriel (DFD-77) : elle n'existe que dans l'application. Signature d'un contrat (DFD-96).
 - Écriture à la main : Tesseract la lit mal, la fiche se remplit alors à la main.
 - Reçu envoyé par courriel, portail de suivi (DFD-62, DFD-66).
-- Jours fériés et jours ouvrables de l'organisation (DFD-23) : les délais comptent tous les jours du calendrier. Seule la première échéance, au guichet, saute le samedi et le dimanche.
+- Jours fériés et semaine de travail propres à l'organisation (DFD-23) : les délais comptent du lundi au vendredi, jours fériés compris.

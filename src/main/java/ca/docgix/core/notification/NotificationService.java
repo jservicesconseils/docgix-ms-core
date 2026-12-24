@@ -27,7 +27,7 @@ public class NotificationService {
         }
     }
 
-    /** @param dueSoon ce que l'appelant doit finir avant demain soir, et ce qui est déjà en retard */
+    /** @param dueSoon ce que l'appelant doit finir d'ici le prochain jour ouvrable, et ce qui est déjà en retard */
     public record Notifications(long unread, List<Item> items, List<MailResponse> dueSoon) {
     }
 
