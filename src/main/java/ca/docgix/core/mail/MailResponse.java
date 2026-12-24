@@ -3,6 +3,8 @@ package ca.docgix.core.mail;
 import ca.docgix.core.people.Person;
 import ca.docgix.core.reading.Suggestion;
 import ca.docgix.core.setup.Department;
+import ca.docgix.core.setup.InboxCard;
+import ca.docgix.core.setup.InboxCards;
 import ca.docgix.core.setup.RequestType;
 
 import java.time.Instant;
@@ -27,7 +29,9 @@ public record MailResponse(
         LocalDate dueOn,
         boolean late,
         boolean scanRequired,
-        int scanVersion
+        int scanVersion,
+        // L'étape de travail ; nulle quand le document n'est dans aucune.
+        Choice step
 ) {
 
     public record Choice(UUID id, String name) {
@@ -39,6 +43,10 @@ public record MailResponse(
         static Choice from(Department department) {
             return department == null ? null : new Choice(department.getId(), department.getName());
         }
+
+        static Choice from(InboxCard step) {
+            return step == null ? null : new Choice(step.getId(), step.getName());
+        }
     }
 
     static MailResponse from(Mail mail, LocalDate today) {
@@ -47,7 +55,8 @@ public record MailResponse(
                 mail.getAssigneeId() == null ? null : new Choice(mail.getAssigneeId(), mail.getAssigneeName()),
                 mail.getSubject(),
                 mail.getReceivedOn(), mail.getRegisteredAt(), mail.getDepositorName(), mail.getStatus(),
-                mail.getDueOn(), mail.isLate(today), mail.isScanRequired(), mail.getScanVersion());
+                mail.getDueOn(), mail.isLate(today), mail.isScanRequired(), mail.getScanVersion(),
+                Choice.from(mail.getStep()));
     }
 
     /** La fiche complète. Tout est interne : rien d'ici ne doit partir tel quel vers le portail public. */
@@ -100,9 +109,10 @@ public record MailResponse(
      *
      * @param departments  ses services
      * @param destinations tous les services à qui il peut transmettre, avec {@code people}
+     * @param cards        les cartes à montrer, dans l'ordre
      */
     public record Inbox(List<Choice> departments, List<MailResponse> mails, List<MailResponse> handled,
-                        List<Choice> destinations, List<Person> people) {
+                        List<Choice> destinations, List<Person> people, List<InboxCards.Card> cards) {
     }
 
     /** Un document numérisé avant l'enregistrement, avec ce qui y a été lu. */

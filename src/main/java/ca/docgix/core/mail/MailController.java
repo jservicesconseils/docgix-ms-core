@@ -83,6 +83,13 @@ public class MailController {
         return mails.classify(current.mailAgent(jwt), id, request);
     }
 
+    /** Placer un document dans une étape de travail de l'organisation, ou l'en sortir. */
+    @PutMapping("/{id}/step")
+    public MailResponse.Details place(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                      @RequestBody MailRequest.Placement request) {
+        return mails.place(current.member(jwt), id, request.stepId());
+    }
+
     /** Fini : le document passe à l'étape suivante de son circuit, ou il est traité. */
     @PutMapping("/{id}/completion")
     public MailResponse.Details complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,

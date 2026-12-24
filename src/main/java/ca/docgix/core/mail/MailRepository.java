@@ -15,7 +15,7 @@ import java.util.UUID;
 /** Toujours chercher un courrier avec son organisation : un identifiant deviné ne doit rien donner. */
 public interface MailRepository extends JpaRepository<Mail, UUID> {
 
-    @EntityGraph(attributePaths = {"requestType", "department"})
+    @EntityGraph(attributePaths = {"requestType", "department", "step"})
     List<Mail> findByOrganizationIdOrderByRegisteredAtDesc(UUID organizationId);
 
     Optional<Mail> findByIdAndOrganizationId(UUID id, UUID organizationId);
@@ -28,7 +28,7 @@ public interface MailRepository extends JpaRepository<Mail, UUID> {
     Optional<Mail> findByReferenceAndOrganizationId(String reference, UUID organizationId);
 
     /** Transmis à cette personne, ou à l'un de ses services sans que quelqu'un l'ait pris. */
-    @EntityGraph(attributePaths = {"requestType", "department"})
+    @EntityGraph(attributePaths = {"requestType", "department", "step"})
     @Query("""
             select m from Mail m
             where m.organizationId = :organizationId and m.forwardedAt is not null and m.completedAt is null
@@ -38,7 +38,7 @@ public interface MailRepository extends JpaRepository<Mail, UUID> {
     List<Mail> inbox(UUID organizationId, UUID accountId, Collection<UUID> departmentIds);
 
     /** Les documents que cette personne a traités, le plus récent d'abord. */
-    @EntityGraph(attributePaths = {"requestType", "department"})
+    @EntityGraph(attributePaths = {"requestType", "department", "step"})
     @Query("""
             select m from Mail m
             where m.organizationId = :organizationId and m.duplicateOf is null

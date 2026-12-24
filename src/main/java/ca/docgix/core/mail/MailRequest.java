@@ -63,6 +63,10 @@ public final class MailRequest {
     public record Completion(@Size(max = 500) String note) {
     }
 
+    /** Sans {@code stepId}, le document sort de son étape de travail. */
+    public record Placement(UUID stepId) {
+    }
+
     public record Assignment(@NotNull UUID accountId) {
     }
 

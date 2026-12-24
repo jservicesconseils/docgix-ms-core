@@ -8,6 +8,8 @@ public enum MailEventKind {
     ASSIGNED(false),
     /** Une étape est finie ; le document passe à la suivante. */
     STEP_DONE(false),
+    /** Changé d'étape de travail, chez la même personne. */
+    PLACED(false),
     COMPLETED(true),
     RECEIPT_ISSUED(false),
     SCAN_WAIVED(false),

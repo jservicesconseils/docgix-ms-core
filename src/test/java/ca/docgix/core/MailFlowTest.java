@@ -320,6 +320,81 @@ class MailFlowTest {
                         .formatted(name("requestTypes", 0), String.join(",", steps)));
     }
 
+    @Test
+    void adminChoosesTheInboxCards() throws Exception {
+        call("requester", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.cards", hasSize(5)))
+                .andExpect(jsonPath("$.cards[0].kind").value("ALL")).andExpect(jsonPath("$.cards[0].name").isEmpty());
+
+        String others = card("MINE", "", false) + "," + card("DEPARTMENT", "", true) + "," + card("HANDLED", "", true);
+        String wanted = "[" + card("LATE", " Urgences ", true) + "," + others + "," + card("ALL", "", false) + "]";
+        call("agent", put("/api/v1/mailroom/cards"), wanted).andExpect(status().isForbidden());
+        // Deux fois, pour remplacer un premier choix.
+        call("admin", put("/api/v1/mailroom/cards"), wanted).andExpect(status().isNoContent());
+        call("admin", put("/api/v1/mailroom/cards"), wanted).andExpect(status().isNoContent());
+        call("admin", put("/api/v1/mailroom/cards"), "[" + others + "]").andExpect(status().isUnprocessableContent());
+        call("admin", put("/api/v1/mailroom/cards"), wanted.replace("true", "false")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_CHOICE"));
+        call("admin", put("/api/v1/mailroom/cards"), wanted.replace("Urgences", "x".repeat(41)))
+                .andExpect(status().isBadRequest());
+
+        call("requester", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.cards", hasSize(3)))
+                .andExpect(jsonPath("$.cards[0].name").value("Urgences"))
+                .andExpect(jsonPath("$.cards[2].kind").value("HANDLED"));
+        call("agent", get("/api/v1/mailroom")).andExpect(jsonPath("$.cards", hasSize(5)));
+        call("stranger", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.cards", hasSize(5)));
+    }
+
+    @Test
+    void organizationAddsItsOwnSteps_whereItsPeoplePlaceTheirDocuments() throws Exception {
+        String fixed = card("ALL", "", true) + "," + card("MINE", "", true) + "," + card("DEPARTMENT", "", true) + ","
+                + card("LATE", "", true) + "," + card("HANDLED", "", true);
+        String cards = "/api/v1/mailroom/cards";
+        call("admin", put(cards), "[" + fixed + "," + card("STEP", " ", true) + "]")
+                .andExpect(status().isUnprocessableContent());
+        call("admin", put(cards), "[" + fixed + "," + card("STEP", "À signer", true) + "," + card("STEP", "à signer", true) + "]")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NAME_ALREADY_USED"));
+        call("admin", put(cards), "[" + card("STEP", "En attente de signature", true) + "," + fixed + ","
+                + card("STEP", "En pause", false) + "]").andExpect(status().isNoContent());
+        String step = read(call("requester", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.cards", hasSize(6))), "$.cards[0].id");
+        String hidden = read(call("admin", get("/api/v1/mailroom")), "$.cards[6].id");
+
+        String id = register(mail());
+        String place = "{\"stepId\":\"" + step + "\"}";
+        call("agent", put("/api/v1/mails/{id}/step", id), place).andExpect(status().isConflict());
+        id = register(mail().replace("\"forward\":false", "\"forward\":true"));
+        call("stranger", put("/api/v1/mails/{id}/step", id), place).andExpect(status().isNotFound());
+        call("agent", put("/api/v1/mails/{id}/step", id), place.replace(step, hidden))
+                .andExpect(status().isUnprocessableContent());
+        for (int twice = 0; twice < 2; twice++) {
+            call("agent", put("/api/v1/mails/{id}/step", id), place).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mail.step.name").value("En attente de signature"))
+                    .andExpect(jsonPath("$.events[?(@.kind == 'PLACED')]", hasSize(1)));
+        }
+
+        // Renommée, l'étape garde ses documents.
+        String kept = "{\"id\":\"" + step + "\",\"kind\":\"STEP\",\"name\":\"À signer\",\"shown\":true}";
+        call("admin", put(cards), "[" + fixed + "," + kept + "]").andExpect(status().isNoContent());
+        call("agent", get("/api/v1/mails/{id}", id)).andExpect(jsonPath("$.mail.step.name").value("À signer"));
+
+        // Supprimée, elle les laisse à traiter.
+        call("admin", put(cards), "[" + fixed + "]").andExpect(status().isNoContent());
+        call("agent", get("/api/v1/mails/{id}", id)).andExpect(jsonPath("$.mail.step").isEmpty())
+                .andExpect(jsonPath("$.mail.status").value("FORWARDED"));
+        call("admin", put(cards), "[" + fixed + "," + kept + "]").andExpect(status().isUnprocessableContent());
+
+        // Traité, le document sort de son étape.
+        call("admin", put(cards), "[" + fixed + "," + card("STEP", "En vérification", true) + "]")
+                .andExpect(status().isNoContent());
+        String other = read(call("admin", get("/api/v1/mailroom")), "$.cards[5].id");
+        call("agent", put("/api/v1/mails/{id}/step", id), place.replace(step, other)).andExpect(status().isOk());
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.mail.step").isEmpty());
+    }
+
+    private static String card(String kind, String name, boolean shown) {
+        return "{\"kind\":\"%s\",\"name\":\"%s\",\"shown\":%s}".formatted(kind, name, shown);
+    }
+
     // --- Services et types de demande
 
     @Test

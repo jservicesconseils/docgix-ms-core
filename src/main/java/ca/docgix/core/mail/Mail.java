@@ -4,6 +4,7 @@ import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.Colleague;
 import ca.docgix.core.common.WorkDays;
 import ca.docgix.core.setup.Department;
+import ca.docgix.core.setup.InboxCard;
 import ca.docgix.core.setup.ListItem;
 import ca.docgix.core.setup.RequestType;
 import jakarta.persistence.Column;
@@ -91,6 +92,11 @@ public class Mail {
 
     private Instant completedAt;
 
+    /** L'étape de travail où l'a placé la personne qui l'a ; nulle au départ. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "step_id")
+    private InboxCard step;
+
     /** Dernière étape du circuit atteinte ; -1 avant la première, ou sans circuit. */
     @Column(nullable = false)
     private int routePosition = -1;
@@ -160,6 +166,7 @@ public class Mail {
             this.finalDueOn = WorkDays.after(registeredOn, requestType.getProcessingDays());
         }
         this.completedAt = null;
+        this.step = null;
         this.department = department;
         this.dueOn = dueOn;
         this.forwardedAt = now;
@@ -174,8 +181,13 @@ public class Mail {
         this.routePosition = routePosition;
     }
 
+    void place(InboxCard step) {
+        this.step = step;
+    }
+
     void complete(Instant now) {
         this.completedAt = now;
+        this.step = null;
     }
 
     void linkTo(Mail original) {
@@ -295,6 +307,10 @@ public class Mail {
 
     public Instant getCompletedAt() {
         return completedAt;
+    }
+
+    public InboxCard getStep() {
+        return step;
     }
 
     public int getRoutePosition() {

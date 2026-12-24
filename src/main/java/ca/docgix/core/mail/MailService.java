@@ -10,6 +10,8 @@ import ca.docgix.core.receipt.ReceiptDocument;
 import ca.docgix.core.receipt.ReceiptLanguage;
 import ca.docgix.core.setup.Department;
 import ca.docgix.core.setup.DepartmentRepository;
+import ca.docgix.core.setup.InboxCard;
+import ca.docgix.core.setup.InboxCards;
 import ca.docgix.core.setup.ListItem;
 import ca.docgix.core.setup.Mailroom;
 import ca.docgix.core.setup.MailroomList;
@@ -49,6 +51,7 @@ public class MailService {
     private final ScanDraftRepository drafts;
     private final SetupService setup;
     private final PeopleService people;
+    private final InboxCards cards;
     private final NotificationService notifications;
     private final ReceiptDocument receipts;
 
@@ -56,7 +59,7 @@ public class MailService {
                        ScanRepository scans, StayRepository stays, PlannedStepRepository plans,
                        MailroomRepository mailrooms, RequestTypeRepository requestTypes,
                        DepartmentRepository departments, ScanDraftRepository drafts, SetupService setup,
-                       PeopleService people, NotificationService notifications, ReceiptDocument receipts) {
+                       PeopleService people, InboxCards cards, NotificationService notifications, ReceiptDocument receipts) {
         this.mails = mails;
         this.events = events;
         this.movements = movements;
@@ -69,6 +72,7 @@ public class MailService {
         this.drafts = drafts;
         this.setup = setup;
         this.people = people;
+        this.cards = cards;
         this.notifications = notifications;
         this.receipts = receipts;
     }
@@ -116,7 +120,7 @@ public class MailService {
                         .map(mail -> MailResponse.from(mail, today)).toList(),
                 setup.departments(caller).stream().filter(Department::isActive).map(MailResponse.Choice::from)
                         .toList(),
-                people.people(caller));
+                people.people(caller), cards.list(caller).stream().filter(InboxCards.Card::shown).toList());
     }
 
     /** À finir d'ici le prochain jour ouvrable, ou déjà en retard : l'appelant est prévenu avant l'échéance, pas après. */
@@ -138,6 +142,19 @@ public class MailService {
         Stay before = currentStay(mail);
         startStay(mail, before.getAction(), before.isPlanned(), before.getInstruction(), caller, now);
         announce(mail, caller, now);
+        return details(mail, caller);
+    }
+
+    /** Où en est le travail, chez la personne qui a le document : « En attente de signature »... */
+    @Transactional
+    public MailResponse.Details place(Caller caller, UUID id, UUID stepId) {
+        Mail mail = findHeld(caller, id);
+        InboxCard step = stepId == null ? null : cards.step(caller, stepId);
+        UUID previous = mail.getStep() == null ? null : mail.getStep().getId();
+        if (!Objects.equals(stepId, previous)) {
+            mail.place(step);
+            record(mail, MailEventKind.PLACED, caller, step == null ? null : step.getName(), Instant.now());
+        }
         return details(mail, caller);
     }
 

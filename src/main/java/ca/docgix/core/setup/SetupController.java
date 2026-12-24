@@ -2,9 +2,10 @@ package ca.docgix.core.setup;
 
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.CurrentCaller;
-import jakarta.validation.Valid;
 import ca.docgix.core.people.PeopleService;
 import ca.docgix.core.people.Person;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -64,19 +65,21 @@ public class SetupController {
     public record MailroomResponse(List<DepartmentResponse> departments, List<RequestTypeResponse> requestTypes,
                                    List<ListItemResponse> channels, List<ListItemResponse> originals,
                                    List<ListItemResponse> movements, List<ListItemResponse> places,
-                                   List<Person> people) {
+                                   List<InboxCards.Card> cards, List<Person> people) {
     }
 
     private final SetupService setup;
     private final MailroomSetup mailroom;
     private final PeopleService people;
+    private final InboxCards cards;
     private final CurrentCaller current;
 
-    public SetupController(SetupService setup, MailroomSetup mailroom, PeopleService people,
+    public SetupController(SetupService setup, MailroomSetup mailroom, PeopleService people, InboxCards cards,
                            CurrentCaller current) {
         this.setup = setup;
         this.mailroom = mailroom;
         this.people = people;
+        this.cards = cards;
         this.current = current;
     }
 
@@ -95,7 +98,7 @@ public class SetupController {
                 lists.getOrDefault(MailroomList.CHANNELS, List.of()),
                 lists.getOrDefault(MailroomList.ORIGINALS, List.of()),
                 lists.getOrDefault(MailroomList.MOVEMENTS, List.of()),
-                lists.getOrDefault(MailroomList.PLACES, List.of()), people.people(caller));
+                lists.getOrDefault(MailroomList.PLACES, List.of()), cards.list(caller), people.people(caller));
     }
 
     @PostMapping("/departments")
@@ -170,6 +173,13 @@ public class SetupController {
     public void deleteListItem(@AuthenticationPrincipal Jwt jwt, @PathVariable MailroomList list,
                                @PathVariable UUID id) {
         setup.deleteListItem(current.admin(jwt), list, id);
+    }
+
+    /** Les cartes de « Mes documents » : toutes, dans l'ordre voulu. */
+    @PutMapping("/cards")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void setCards(@AuthenticationPrincipal Jwt jwt, @RequestBody List<InboxCards.@Valid @NotNull Card> wanted) {
+        cards.replace(ready(current.admin(jwt)), wanted);
     }
 
     private Caller ready(Caller caller) {
