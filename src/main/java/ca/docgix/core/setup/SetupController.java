@@ -48,12 +48,13 @@ public class SetupController {
     }
 
     public record RouteStepResponse(String action, UUID departmentId, String department, UUID assigneeId,
-                                    String assignee, int days, boolean signature) {
+                                    String assignee, int days, boolean signature,
+                                    boolean visibleToDepositor) {
 
         static RouteStepResponse from(RouteStep step) {
             return new RouteStepResponse(step.getAction(), step.getDepartment().getId(),
                     step.getDepartment().getName(), step.getAssigneeId(), step.getAssigneeName(), step.getDays(),
-                    step.isSignature());
+                    step.isSignature(), step.isVisibleToDepositor());
         }
     }
 

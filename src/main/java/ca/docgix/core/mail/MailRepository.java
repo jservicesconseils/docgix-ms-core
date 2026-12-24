@@ -5,6 +5,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
@@ -62,4 +63,21 @@ public interface MailRepository extends JpaRepository<Mail, UUID> {
             where m.organizationId = :organizationId and m.requestType.id = :requestTypeId and m.department.active
             group by m.department.id order by count(m) desc""")
     List<UUID> usualDepartments(UUID organizationId, UUID requestTypeId, Limit limit);
+
+    /** Ce que cette organisation a déposé dans d'autres : la seule recherche qui sort de l'organisation de l'appelant. */
+    @EntityGraph(attributePaths = "requestType")
+    List<Mail> findByDepositorOrganizationIdOrderByRegisteredAtDesc(UUID depositorOrganizationId);
+
+    /**
+     * Une organisation saisie à la main s'est inscrite depuis : ses anciens dépôts lui reviennent. Le nom tapé ne
+     * prouve rien ; seule compte l'adresse vérifiée à laquelle le guichet l'a invitée.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Mail m set m.depositorOrganizationId = :organizationId
+            where m.depositorOrganizationId is null and m.organizationId <> :organizationId
+              and exists (select 1 from OrganizationInvitation i
+                          where i.email = :email and i.organizationId = m.organizationId
+                            and lower(i.name) = lower(m.depositorOrganization))""")
+    void claimDeposits(UUID organizationId, String email);
 }

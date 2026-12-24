@@ -23,15 +23,17 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
 
     /**
      * @param department nul : au guichet
+     * @param visible    le demandeur voit cette étape
      * @param to         nul : c'est là que se trouve le document
      */
     public record Step(String department, String assignee, String action, boolean planned, boolean signature,
+                       boolean visible,
                        String instruction, Instant from, String sentBy, LocalDate dueOn, Instant to, String doneBy, String note,
                        int days, int lateDays) {
     }
 
     public record Next(UUID departmentId, String department, UUID assigneeId, String assignee, String action,
-                       boolean signature, int days, LocalDate expectedOn) {
+                       boolean signature, boolean visible, int days, LocalDate expectedOn) {
     }
 
     static Journey of(Mail mail, List<Stay> stays, List<PlannedStep> plan, ZoneId zone, LocalDate today) {
@@ -39,7 +41,7 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
         for (Stay stay : stays) {
             LocalDate end = stay.getEndedAt() == null ? today : day(stay.getEndedAt(), zone);
             steps.add(new Step(stay.getDepartment(), stay.getAssignee(), stay.getAction(), stay.isPlanned(),
-                    stay.isSignature(),
+                    stay.isSignature(), isVisible(stay, plan),
                     stay.getInstruction(), stay.getStartedAt(), stay.getStartedByName(), stay.getDueOn(),
                     stay.getEndedAt(), stay.getEndedByName(), stay.getNote(),
                     WorkDays.between(day(stay.getStartedAt(), zone), end), WorkDays.between(stay.getDueOn(), end)));
@@ -54,7 +56,7 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
                     expected = WorkDays.after(expected, step.getDays());
                     upcoming.add(new Next(step.getDepartment().getId(), step.getDepartment().getName(),
                             step.getAssigneeId(), step.getAssigneeName(), step.getAction(), step.isSignature(),
-                            step.getDays(), expected));
+                            step.isVisibleToDepositor(), step.getDays(), expected));
                 }
             }
         }
@@ -64,6 +66,11 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
         return new Journey(!plan.isEmpty(), WorkDays.between(day(mail.getRegisteredAt(), zone), end), mail.getFinalDueOn(),
                 mail.getFinalDueOn() == null ? 0 : WorkDays.between(mail.getFinalDueOn(), end),
                 plan.isEmpty() || completedAt != null ? null : expected, completedAt, steps, upcoming);
+    }
+
+    private static boolean isVisible(Stay stay, List<PlannedStep> plan) {
+        return stay.getRoutePosition() != null && plan.stream()
+                .anyMatch(step -> step.getPosition() == stay.getRoutePosition() && step.isVisibleToDepositor());
     }
 
     private static LocalDate day(Instant at, ZoneId zone) {

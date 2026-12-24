@@ -46,6 +46,10 @@ public class PlannedStep {
     @Column(nullable = false, updatable = false)
     private boolean signature;
 
+    /** Le demandeur voit que son document est arrivé à cette étape. */
+    @Column(nullable = false, updatable = false)
+    private boolean visibleToDepositor;
+
     protected PlannedStep() {
     }
 
@@ -59,6 +63,11 @@ public class PlannedStep {
         this.assigneeName = step.getAssigneeName();
         this.days = step.getDays();
         this.signature = step.isSignature();
+        this.visibleToDepositor = step.isVisibleToDepositor();
+    }
+
+    public UUID getMailId() {
+        return mailId;
     }
 
     public int getPosition() {
@@ -87,5 +96,9 @@ public class PlannedStep {
 
     public boolean isSignature() {
         return signature;
+    }
+
+    public boolean isVisibleToDepositor() {
+        return visibleToDepositor;
     }
 }

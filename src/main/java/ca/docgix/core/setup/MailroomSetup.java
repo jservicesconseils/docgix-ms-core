@@ -95,7 +95,8 @@ public class MailroomSetup {
 
     private void createMailroom(Caller caller, boolean english) {
         UUID organization = caller.organizationId();
-        mailrooms.saveAndFlush(new Mailroom(organization, freePrefix(caller.organizationName()), Instant.now()));
+        mailrooms.saveAndFlush(new Mailroom(organization, caller.organizationName(),
+                freePrefix(caller.organizationName()), Instant.now()));
         for (String name : english ? List.of("Management", "Administration", "Finance")
                 : List.of("Direction", "Administration", "Finances")) {
             departments.save(new Department(organization, name));

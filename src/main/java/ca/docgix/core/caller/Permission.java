@@ -22,6 +22,8 @@ public enum Permission {
     REGISTRY_FORWARD("registry.forward"),
     REGISTRY_MOVE("registry.move"),
     SCAN_ADD("scan.add"),
+    /** Suivre ce que l'organisation a déposé dans d'autres. */
+    DEPOSITS_READ("deposits.read"),
     SETTINGS_MANAGE("settings.manage"),
     USERS_READ("users.read"),
     USERS_INVITE("users.invite"),

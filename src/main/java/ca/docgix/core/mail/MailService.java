@@ -356,6 +356,7 @@ public class MailService {
             throw ApiException.futureReception();
         }
 
+        mailroom.rename(agent.organizationName());
         Instant now = Instant.now();
         RequestType type = request.requestTypeId() == null ? null : activeType(agent, request.requestTypeId());
         Department department = request.departmentId() == null ? null
