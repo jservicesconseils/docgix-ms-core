@@ -49,6 +49,10 @@ public class ApiException extends RuntimeException {
                 "Des documents utilisent ce choix : il peut être retiré, pas supprimé");
     }
 
+    public static ApiException inARoute() {
+        return new ApiException(HttpStatus.CONFLICT, "IN_A_ROUTE", "Le circuit d'un type passe par ce service");
+    }
+
     public static ApiException lastChoice() {
         return new ApiException(HttpStatus.CONFLICT, "LAST_CHOICE", "Cette liste doit garder au moins un choix");
     }
@@ -73,7 +77,7 @@ public class ApiException extends RuntimeException {
 
     public static ApiException reasonRequired() {
         return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "REASON_REQUIRED",
-                "Un motif est obligatoire pour corriger un classement");
+                "Un motif est obligatoire pour corriger un classement ou sortir du circuit");
     }
 
     public static ApiException notClassified() {
@@ -82,6 +86,16 @@ public class ApiException extends RuntimeException {
 
     public static ApiException notForwarded() {
         return new ApiException(HttpStatus.CONFLICT, "NOT_FORWARDED", "Le document n'est pas encore dans un service");
+    }
+
+    public static ApiException followsARoute() {
+        return new ApiException(HttpStatus.CONFLICT, "FOLLOWS_A_ROUTE",
+                "Le document suit un circuit : seul un agent du guichet peut l'en faire sortir");
+    }
+
+    public static ApiException routeTooLong() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "ROUTE_TOO_LONG",
+                "Les étapes durent plus d'un an en tout");
     }
 
     public static ApiException alreadyForwarded() {

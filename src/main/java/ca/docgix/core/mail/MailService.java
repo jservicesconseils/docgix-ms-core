@@ -17,12 +17,12 @@ import ca.docgix.core.setup.MailroomSetup;
 import ca.docgix.core.setup.RequestType;
 import ca.docgix.core.setup.RequestTypeRepository;
 import ca.docgix.core.setup.SetupService;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -34,10 +34,14 @@ import java.util.UUID;
 @Service
 public class MailService {
 
+    private static final int HANDLED_SHOWN = 100;
+
     private final MailRepository mails;
     private final MailEventRepository events;
     private final MovementRepository movements;
     private final ScanRepository scans;
+    private final StayRepository stays;
+    private final PlannedStepRepository plans;
     private final MailroomRepository mailrooms;
     private final RequestTypeRepository requestTypes;
     private final DepartmentRepository departments;
@@ -48,13 +52,16 @@ public class MailService {
     private final ReceiptDocument receipts;
 
     public MailService(MailRepository mails, MailEventRepository events, MovementRepository movements,
-                       ScanRepository scans, MailroomRepository mailrooms, RequestTypeRepository requestTypes,
+                       ScanRepository scans, StayRepository stays, PlannedStepRepository plans,
+                       MailroomRepository mailrooms, RequestTypeRepository requestTypes,
                        DepartmentRepository departments, ScanDraftRepository drafts, SetupService setup,
                        PeopleService people, NotificationService notifications, ReceiptDocument receipts) {
         this.mails = mails;
         this.events = events;
         this.movements = movements;
         this.scans = scans;
+        this.stays = stays;
+        this.plans = plans;
         this.mailrooms = mailrooms;
         this.requestTypes = requestTypes;
         this.departments = departments;
@@ -85,7 +92,9 @@ public class MailService {
     }
 
     private boolean isVisible(Mail mail, Caller caller) {
-        return caller.isMailReader() || isAddressedTo(mail, caller);
+        // Qui a eu le document peut encore suivre la suite.
+        return caller.isMailReader() || isAddressedTo(mail, caller)
+                || stays.isKnownTo(mail.getId(), caller.accountId());
     }
 
     private boolean isAddressedTo(Mail mail, Caller caller) {
@@ -102,13 +111,55 @@ public class MailService {
                 departments.findAllById(departmentIds).stream().map(MailResponse.Choice::from).toList(),
                 mails.inbox(caller.organizationId(), caller.accountId(), departmentIds).stream()
                         .map(mail -> MailResponse.from(mail, today)).toList(),
-                people.people(caller).stream().filter(person -> !Collections.disjoint(person.departmentIds(),
-                        departmentIds)).toList());
+                mails.handledBy(caller.organizationId(), caller.accountId(), Limit.of(HANDLED_SHOWN)).stream()
+                        .map(mail -> MailResponse.from(mail, today)).toList(),
+                setup.departments(caller).stream().filter(Department::isActive).map(MailResponse.Choice::from)
+                        .toList(),
+                people.people(caller));
+    }
+
+    /** À finir avant demain soir, ou déjà en retard : l'appelant est prévenu avant l'échéance, pas après. */
+    @Transactional(readOnly = true)
+    public List<MailResponse> dueSoon(Caller caller) {
+        LocalDate tomorrow = caller.today().plusDays(1);
+        return mails.inbox(caller.organizationId(), caller.accountId(), people.departmentsOf(caller)).stream()
+                .filter(mail -> !mail.getDueOn().isAfter(tomorrow))
+                .map(mail -> MailResponse.from(mail, caller.today())).toList();
     }
 
     /** Se servir dans les courriers du service, ou passer le sien à un collègue. Un agent du courrier peut tout confier. */
     @Transactional
     public MailResponse.Details assign(Caller caller, UUID id, UUID accountId) {
+        Mail mail = findHeld(caller, id);
+        Instant now = Instant.now();
+        mail.assign(people.requireMember(caller, mail.getDepartment().getId(), accountId));
+        record(mail, MailEventKind.ASSIGNED, caller, null, now);
+        Stay before = currentStay(mail);
+        startStay(mail, before.getAction(), before.isPlanned(), before.getInstruction(), caller, now);
+        announce(mail, caller, now);
+        return details(mail, caller);
+    }
+
+    /** Traité : le document passe à l'étape suivante de son circuit. Après la dernière, ou sans circuit, il est fini. */
+    @Transactional
+    public MailResponse.Details complete(Caller caller, UUID id, String note) {
+        Mail mail = findHeld(caller, id);
+        Instant now = Instant.now();
+        String done = hasText(note) ? note.trim() : null;
+        Optional<PlannedStep> next = nextStep(mail);
+        record(mail, next.isPresent() ? MailEventKind.STEP_DONE : MailEventKind.COMPLETED, caller, done, now);
+        currentStay(mail).end(caller, done, now);
+        if (next.isPresent()) {
+            follow(mail, next.get(), null, caller, now);
+        } else {
+            mail.complete(now);
+            notifications.withdraw(mail);
+        }
+        return details(mail, caller);
+    }
+
+    /** Un document transmis, que l'appelant a entre les mains ou qu'il gère depuis le guichet. */
+    private Mail findHeld(Caller caller, UUID id) {
         Mail mail = find(caller, id);
         if (!caller.isMailAgent() && !isAddressedTo(mail, caller)) {
             // Un collègue l'a peut-être pris à l'instant.
@@ -117,11 +168,43 @@ public class MailService {
         if (mail.getStatus() != MailStatus.FORWARDED) {
             throw ApiException.notForwarded();
         }
-        Instant now = Instant.now();
-        mail.assign(people.requireMember(caller, mail.getDepartment().getId(), accountId));
-        record(mail, MailEventKind.ASSIGNED, caller, null, now);
-        announce(mail, caller, now);
-        return details(mail, caller);
+        return mail;
+    }
+
+    private Optional<PlannedStep> nextStep(Mail mail) {
+        return plans.findByMailIdOrderByPosition(mail.getId()).stream()
+                .filter(step -> step.getPosition() > mail.getRoutePosition()).findFirst();
+    }
+
+    /**
+     * L'étape prévue. {@code chosen} compte seulement si le circuit ne nomme personne.
+     * Une personne partie du service depuis laisse sa place à tout le service.
+     */
+    private void follow(Mail mail, PlannedStep step, UUID chosen, Caller by, Instant now) {
+        Department department = step.getDepartment();
+        UUID wanted = step.getAssigneeId() == null ? chosen : step.getAssigneeId();
+        mail.assign(wanted == null ? null : people.findMember(by, department.getId(), wanted).orElse(null));
+        mail.reach(step.getPosition());
+        send(mail, department, by.today().plusDays(step.getDays()), step.getAction(), true, null, by, now);
+    }
+
+    /** Le circuit du type est copié à la première transmission. */
+    private void plan(Mail mail) {
+        if (!mail.isForwarded()) {
+            setup.route(mail.getRequestType()).forEach(step -> plans.save(new PlannedStep(mail.getId(), step)));
+        }
+    }
+
+    private Stay currentStay(Mail mail) {
+        return stays.findFirstByMailIdOrderByPositionDesc(mail.getId()).orElseThrow();
+    }
+
+    /** Ferme le séjour précédent, s'il ne l'est pas déjà, et ouvre le suivant. */
+    private void startStay(Mail mail, String action, boolean planned, String instruction, Caller by, Instant now) {
+        Optional<Stay> last = stays.findFirstByMailIdOrderByPositionDesc(mail.getId());
+        last.filter(stay -> stay.getEndedAt() == null).ifPresent(stay -> stay.end(by, null, now));
+        stays.save(new Stay(mail, last.map(stay -> stay.getPosition() + 1).orElse(0), action, planned, instruction,
+                by, now));
     }
 
     /** À la personne choisie, sinon à tout le service. Personne n'est averti de ce qu'il vient de prendre lui-même. */
@@ -157,6 +240,7 @@ public class MailService {
                 setup.activeItem(agent, MailroomList.CHANNELS, request.channelId()),
                 setup.activeItem(agent, MailroomList.ORIGINALS, request.originalsId()), request, agent, now));
         record(mail, MailEventKind.RECEIVED, agent, null, now);
+        startStay(mail, null, false, null, agent, now);
         recordFirstMovements(mail, request.storagePlace(), agent, now);
         if (request.draftId() != null) {
             attach(mail, request.draftId(), agent, now);
@@ -168,10 +252,19 @@ public class MailService {
             mail.assign(people.requireMember(agent, department.getId(), request.assigneeId()));
         }
         if (request.forward()) {
-            if (!mail.isClassified()) {
+            if (type == null) {
                 throw ApiException.notClassified();
             }
-            send(mail, department, agent.today().plusDays(type.getProcessingDays()), null, agent, now);
+            plan(mail);
+            Optional<PlannedStep> first = nextStep(mail);
+            if (first.isPresent()) {
+                follow(mail, first.get(), request.assigneeId(), agent, now);
+            } else if (department == null) {
+                throw ApiException.notClassified();
+            } else {
+                send(mail, department, agent.today().plusDays(type.getProcessingDays()), null, false, null, agent,
+                        now);
+            }
         }
         return details(mail, agent);
     }
@@ -212,7 +305,7 @@ public class MailService {
                 request.departmentId()) ? mail.getDepartment() : activeDepartment(agent, request.departmentId());
 
         // Une fois le courrier parti, seule une nouvelle transmission peut le changer de service.
-        if (mail.getStatus() == MailStatus.FORWARDED && department != mail.getDepartment()) {
+        if (mail.isForwarded() && department != mail.getDepartment()) {
             throw ApiException.alreadyForwarded();
         }
         if (mail.isClassified() && !hasText(request.reason())) {
@@ -225,7 +318,7 @@ public class MailService {
 
     @Transactional
     public MailResponse.Details forward(Caller agent, UUID id, MailRequest.Forwarding request) {
-        Mail mail = findOpen(agent, id);
+        Mail mail = agent.isMailAgent() ? findOpen(agent, id) : findHeld(agent, id);
         if (mail.getRequestType() == null) {
             throw ApiException.notClassified();
         }
@@ -235,15 +328,36 @@ public class MailService {
         Department department = activeDepartment(agent, request.departmentId());
         mail.assign(request.assigneeId() == null ? null
                 : people.requireMember(agent, department.getId(), request.assigneeId()));
-        send(mail, department, request.dueOn(), request.instruction(), agent, Instant.now());
+        plan(mail);
+        Optional<PlannedStep> next = nextStep(mail).filter(step -> step.getDepartment().getId().equals(department.getId())
+                && (step.getAssigneeId() == null || step.getAssigneeId().equals(request.assigneeId())));
+        if (next.isPresent()) {
+            mail.reach(next.get().getPosition());
+        } else if (!plans.findByMailIdOrderByPosition(id).isEmpty()) {
+            // Sortir du circuit : possible, mais jamais sans dire pourquoi.
+            if (!agent.isMailAgent()) {
+                throw ApiException.followsARoute();
+            }
+            if (!hasText(request.instruction())) {
+                throw ApiException.reasonRequired();
+            }
+            Stay left = currentStay(mail);
+            if (left.isPlanned() && left.getEndedAt() == null) {
+                // L'étape quittée n'est pas faite : le document y reviendra après ce détour.
+                mail.reach(mail.getRoutePosition() - 1);
+            }
+        }
+        send(mail, department, request.dueOn(), next.map(PlannedStep::getAction).orElse(null), next.isPresent(),
+                request.instruction(), agent, Instant.now());
         return details(mail, agent);
     }
 
-    private void send(Mail mail, Department department, LocalDate dueOn, String instruction, Caller agent,
-                      Instant now) {
-        mail.forward(department, dueOn, now);
+    private void send(Mail mail, Department department, LocalDate dueOn, String action, boolean planned,
+                      String instruction, Caller agent, Instant now) {
+        mail.forward(department, dueOn, mail.getRegisteredAt().atZone(agent.timeZone()).toLocalDate(), now);
         // Une milliseconde plus tard qu'une réception enregistrée au même moment, pour l'ordre de l'historique.
         record(mail, MailEventKind.FORWARDED, agent, instruction, now.plusMillis(1));
+        startStay(mail, action, planned, hasText(instruction) ? instruction.trim() : null, agent, now);
         announce(mail, agent, now);
     }
 
@@ -261,6 +375,10 @@ public class MailService {
         }
         mail.linkTo(original);
         notifications.withdraw(mail);
+        Stay stay = currentStay(mail);
+        if (stay.getEndedAt() == null) {
+            stay.end(agent, null, Instant.now());
+        }
         record(mail, MailEventKind.DUPLICATE_LINKED, agent,
                 original.getReference() + ". " + request.reason().trim(), Instant.now());
         return details(mail, agent);
@@ -272,6 +390,9 @@ public class MailService {
         if (mail.getDuplicateOf() != null) {
             String original = mail.getDuplicateOf().getReference();
             mail.linkTo(null);
+            if (mail.getStatus() != MailStatus.COMPLETED) {
+                currentStay(mail).resume();
+            }
             record(mail, MailEventKind.DUPLICATE_UNLINKED, agent, original, Instant.now());
         }
         return details(mail, agent);
@@ -318,11 +439,15 @@ public class MailService {
         mails.flush();
         UUID id = mail.getId();
         return new MailResponse.Details(MailResponse.from(mail, caller.today()), mail.getRegisteredByName(),
-                mail.getChannelName(),                mail.getDepositorPhone(), mail.getDepositorEmail(), mail.getItemCount(), mail.getOriginals(),
-                mail.getOriginalsName(),                mail.getDuplicateOf() == null ? null : mail.getDuplicateOf().getReference(), mail.getReceiptCount(),
+                mail.getChannelName(), mail.getDepositorPhone(), mail.getDepositorEmail(),
+                mail.getItemCount(), mail.getOriginals(),
+                mail.getOriginalsName(),
+                mail.getDuplicateOf() == null ? null : mail.getDuplicateOf().getReference(), mail.getReceiptCount(),
                 events.findByMailIdOrderByAtDesc(id).stream().map(MailResponse.Event::from).toList(),
                 movements.findByMailIdOrderByAtDesc(id).stream().map(MailResponse.Move::from).toList(),
-                scans.findByMailIdOrderByVersionDesc(id).stream().map(MailResponse.Copy::from).toList());
+                scans.findByMailIdOrderByVersionDesc(id).stream().map(MailResponse.Copy::from).toList(),
+                Journey.of(mail, stays.findByMailIdOrderByPosition(id), plans.findByMailIdOrderByPosition(id),
+                        caller.timeZone(), caller.today()));
     }
 
     private void record(Mail mail, MailEventKind kind, Caller by, String note, Instant at) {

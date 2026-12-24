@@ -5,5 +5,6 @@ public enum MailStatus {
     TO_CLASSIFY,
     TO_FORWARD,
     FORWARDED,
+    COMPLETED,
     DUPLICATE
 }

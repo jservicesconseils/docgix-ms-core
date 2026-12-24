@@ -2,6 +2,7 @@ package ca.docgix.core.notification;
 
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.mail.Mail;
+import ca.docgix.core.mail.MailResponse;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +27,8 @@ public class NotificationService {
         }
     }
 
-    public record Notifications(long unread, List<Item> items) {
+    /** @param dueSoon ce que l'appelant doit finir avant demain soir, et ce qui est déjà en retard */
+    public record Notifications(long unread, List<Item> items, List<MailResponse> dueSoon) {
     }
 
     private final NotificationRepository notifications;
@@ -36,10 +38,10 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true)
-    public Notifications list(Caller caller) {
+    public Notifications list(Caller caller, List<MailResponse> dueSoon) {
         return new Notifications(notifications.countByAccountIdAndReadAtIsNull(caller.accountId()),
                 notifications.findByAccountIdOrderByCreatedAtDesc(caller.accountId(), Limit.of(SHOWN)).stream()
-                        .map(Item::from).toList());
+                        .map(Item::from).toList(), dueSoon);
     }
 
     /** Sans {@code mailId} : toutes. */

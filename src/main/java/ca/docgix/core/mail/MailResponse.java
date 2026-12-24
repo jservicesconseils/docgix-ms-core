@@ -65,7 +65,8 @@ public record MailResponse(
             int receiptCount,
             List<Event> events,
             List<Move> movements,
-            List<Copy> scans
+            List<Copy> scans,
+            Journey journey
     ) {
     }
 
@@ -94,8 +95,14 @@ public record MailResponse(
         }
     }
 
-    /** Ce qui attend l'appelant, avec ceux à qui il peut le confier. */
-    public record Inbox(List<Choice> departments, List<MailResponse> mails, List<Person> colleagues) {
+    /**
+     * Ce qui attend l'appelant, et ce qu'il a déjà traité.
+     *
+     * @param departments  ses services
+     * @param destinations tous les services à qui il peut transmettre, avec {@code people}
+     */
+    public record Inbox(List<Choice> departments, List<MailResponse> mails, List<MailResponse> handled,
+                        List<Choice> destinations, List<Person> people) {
     }
 
     /** Un document numérisé avant l'enregistrement, avec ce qui y a été lu. */

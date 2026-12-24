@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -60,10 +61,14 @@ public class PeopleService {
 
     /** La personne choisie pour traiter un courrier : active, et du bon service. */
     public Colleague requireMember(Caller caller, UUID departmentId, UUID accountId) {
+        return findMember(caller, departmentId, accountId).orElseThrow(ApiException::notAMember);
+    }
+
+    public Optional<Colleague> findMember(Caller caller, UUID departmentId, UUID accountId) {
         return identity.directory(caller.token()).stream()
                 .filter(colleague -> colleague.id().equals(accountId) && !colleague.isDisabled())
                 .filter(colleague -> members.existsByDepartmentIdAndAccountId(departmentId, accountId))
-                .findFirst().orElseThrow(ApiException::notAMember);
+                .findFirst();
     }
 
     public void setMembers(Caller admin, UUID departmentId, Set<UUID> accountIds) {

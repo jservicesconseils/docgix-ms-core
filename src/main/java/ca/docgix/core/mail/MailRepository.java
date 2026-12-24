@@ -31,10 +31,20 @@ public interface MailRepository extends JpaRepository<Mail, UUID> {
     @EntityGraph(attributePaths = {"requestType", "department"})
     @Query("""
             select m from Mail m
-            where m.organizationId = :organizationId and m.forwardedAt is not null and m.duplicateOf is null
+            where m.organizationId = :organizationId and m.forwardedAt is not null and m.completedAt is null
+              and m.duplicateOf is null
               and (m.assigneeId = :accountId or (m.assigneeId is null and m.department.id in :departmentIds))
             order by m.dueOn, m.registeredAt""")
     List<Mail> inbox(UUID organizationId, UUID accountId, Collection<UUID> departmentIds);
+
+    /** Les documents que cette personne a traités, le plus récent d'abord. */
+    @EntityGraph(attributePaths = {"requestType", "department"})
+    @Query("""
+            select m from Mail m
+            where m.organizationId = :organizationId and m.duplicateOf is null
+              and exists (select 1 from Stay s where s.mailId = m.id and s.endedBy = :accountId and s.department is not null)
+            order by m.registeredAt desc""")
+    List<Mail> handledBy(UUID organizationId, UUID accountId, Limit limit);
 
     boolean existsByDuplicateOfId(UUID id);
 

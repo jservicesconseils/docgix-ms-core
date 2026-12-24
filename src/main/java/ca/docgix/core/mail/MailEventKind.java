@@ -6,6 +6,9 @@ public enum MailEventKind {
     CLASSIFIED(false),
     FORWARDED(true),
     ASSIGNED(false),
+    /** Une étape est finie ; le document passe à la suivante. */
+    STEP_DONE(false),
+    COMPLETED(true),
     RECEIPT_ISSUED(false),
     SCAN_WAIVED(false),
     SCAN_REQUESTED(false),

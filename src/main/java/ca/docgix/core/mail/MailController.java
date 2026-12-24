@@ -83,10 +83,18 @@ public class MailController {
         return mails.classify(current.mailAgent(jwt), id, request);
     }
 
+    /** Fini : le document passe à l'étape suivante de son circuit, ou il est traité. */
+    @PutMapping("/{id}/completion")
+    public MailResponse.Details complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                         @Valid @RequestBody MailRequest.Completion request) {
+        return mails.complete(current.member(jwt), id, request.note());
+    }
+
+    /** Un agent du guichet, ou la personne qui a le document quand il ne suit pas de circuit. */
     @PostMapping("/{id}/forwardings")
     public MailResponse.Details forward(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                         @Valid @RequestBody MailRequest.Forwarding request) {
-        return mails.forward(current.mailAgent(jwt), id, request);
+        return mails.forward(current.member(jwt), id, request);
     }
 
     @PutMapping("/{id}/duplicate")

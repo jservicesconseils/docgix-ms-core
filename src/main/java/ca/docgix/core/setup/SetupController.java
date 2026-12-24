@@ -36,10 +36,21 @@ public class SetupController {
         }
     }
 
-    public record RequestTypeResponse(UUID id, String name, int processingDays, boolean active) {
+    public record RequestTypeResponse(UUID id, String name, int processingDays, boolean active,
+                                      List<RouteStepResponse> steps) {
 
-        static RequestTypeResponse from(RequestType type) {
-            return new RequestTypeResponse(type.getId(), type.getName(), type.getProcessingDays(), type.isActive());
+        static RequestTypeResponse from(RequestType type, List<RouteStep> steps) {
+            return new RequestTypeResponse(type.getId(), type.getName(), type.getProcessingDays(), type.isActive(),
+                    steps.stream().map(RouteStepResponse::from).toList());
+        }
+    }
+
+    public record RouteStepResponse(String action, UUID departmentId, String department, UUID assigneeId,
+                                    String assignee, int days) {
+
+        static RouteStepResponse from(RouteStep step) {
+            return new RouteStepResponse(step.getAction(), step.getDepartment().getId(),
+                    step.getDepartment().getName(), step.getAssigneeId(), step.getAssigneeName(), step.getDays());
         }
     }
 
@@ -75,9 +86,12 @@ public class SetupController {
         Map<MailroomList, List<ListItemResponse>> lists = setup.listItems(caller).stream().collect(
                 Collectors.groupingBy(ListItem::getList, Collectors.mapping(ListItemResponse::from,
                         Collectors.toList())));
+        List<RequestType> types = setup.requestTypes(caller);
+        Map<UUID, List<RouteStep>> routes = setup.routes(types);
         return new MailroomResponse(
                 setup.departments(caller).stream().map(DepartmentResponse::from).toList(),
-                setup.requestTypes(caller).stream().map(RequestTypeResponse::from).toList(),
+                types.stream().map(type -> RequestTypeResponse.from(type, routes.getOrDefault(type.getId(), List.of())))
+                        .toList(),
                 lists.getOrDefault(MailroomList.CHANNELS, List.of()),
                 lists.getOrDefault(MailroomList.ORIGINALS, List.of()),
                 lists.getOrDefault(MailroomList.MOVEMENTS, List.of()),
@@ -101,13 +115,15 @@ public class SetupController {
     @ResponseStatus(HttpStatus.CREATED)
     public RequestTypeResponse addRequestType(@AuthenticationPrincipal Jwt jwt,
                                               @Valid @RequestBody SetupRequest.RequestTypeDetails details) {
-        return RequestTypeResponse.from(setup.saveRequestType(ready(current.admin(jwt)), null, details));
+        RequestType type = setup.saveRequestType(ready(current.admin(jwt)), null, details);
+        return RequestTypeResponse.from(type, setup.route(type));
     }
 
     @PutMapping("/request-types/{id}")
     public RequestTypeResponse updateRequestType(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                                  @Valid @RequestBody SetupRequest.RequestTypeDetails details) {
-        return RequestTypeResponse.from(setup.saveRequestType(ready(current.admin(jwt)), id, details));
+        RequestType type = setup.saveRequestType(ready(current.admin(jwt)), id, details);
+        return RequestTypeResponse.from(type, setup.route(type));
     }
 
     @DeleteMapping("/departments/{id}")

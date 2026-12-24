@@ -89,6 +89,15 @@ public class Mail {
 
     private Instant forwardedAt;
 
+    private Instant completedAt;
+
+    /** Dernière étape du circuit atteinte ; -1 avant la première, ou sans circuit. */
+    @Column(nullable = false)
+    private int routePosition = -1;
+
+    /** Jour où tout devrait être fini, d'après le délai du type. Fixé à la première transmission. */
+    private LocalDate finalDueOn;
+
     /** Nul : tout le service le voit, et quelqu'un le prend. */
     private UUID assigneeId;
 
@@ -154,7 +163,12 @@ public class Mail {
         this.department = department;
     }
 
-    void forward(Department department, LocalDate dueOn, Instant now) {
+    /** {@code registeredOn} : le délai du type court depuis l'enregistrement. */
+    void forward(Department department, LocalDate dueOn, LocalDate registeredOn, Instant now) {
+        if (finalDueOn == null) {
+            this.finalDueOn = registeredOn.plusDays(requestType.getProcessingDays());
+        }
+        this.completedAt = null;
         this.department = department;
         this.dueOn = dueOn;
         this.forwardedAt = now;
@@ -163,6 +177,14 @@ public class Mail {
     void assign(Colleague person) {
         this.assigneeId = person == null ? null : person.id();
         this.assigneeName = person == null ? null : person.fullName();
+    }
+
+    void reach(int routePosition) {
+        this.routePosition = routePosition;
+    }
+
+    void complete(Instant now) {
+        this.completedAt = now;
     }
 
     void linkTo(Mail original) {
@@ -186,10 +208,18 @@ public class Mail {
         if (duplicateOf != null) {
             return MailStatus.DUPLICATE;
         }
+        if (completedAt != null) {
+            return MailStatus.COMPLETED;
+        }
         if (forwardedAt != null) {
             return MailStatus.FORWARDED;
         }
         return isClassified() ? MailStatus.TO_FORWARD : MailStatus.TO_CLASSIFY;
+    }
+
+    /** Vrai aussi une fois traité. */
+    public boolean isForwarded() {
+        return forwardedAt != null;
     }
 
     public boolean isClassified() {
@@ -197,7 +227,7 @@ public class Mail {
     }
 
     public boolean isLate(LocalDate today) {
-        return duplicateOf == null && dueOn.isBefore(today);
+        return duplicateOf == null && completedAt == null && dueOn.isBefore(today);
     }
 
     public UUID getId() {
@@ -270,6 +300,18 @@ public class Mail {
 
     public LocalDate getDueOn() {
         return dueOn;
+    }
+
+    public Instant getCompletedAt() {
+        return completedAt;
+    }
+
+    public int getRoutePosition() {
+        return routePosition;
+    }
+
+    public LocalDate getFinalDueOn() {
+        return finalDueOn;
     }
 
     public UUID getAssigneeId() {

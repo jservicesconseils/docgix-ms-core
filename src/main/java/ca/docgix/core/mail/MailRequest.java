@@ -59,6 +59,10 @@ public final class MailRequest {
                              @Size(max = 500) String instruction) {
     }
 
+    /** {@code note} : ce qui a été fait. */
+    public record Completion(@Size(max = 500) String note) {
+    }
+
     public record Assignment(@NotNull UUID accountId) {
     }
 

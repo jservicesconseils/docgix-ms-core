@@ -197,6 +197,128 @@ class MailFlowTest {
                 .andExpect(jsonPath("$.code").value("MFA_REQUIRED"));
     }
 
+    // --- Circuit et parcours
+
+    @Test
+    void documentFollowsTheRouteOfItsType_andItsJourneyIsKept() throws Exception {
+        String first = choice("departments", 0);
+        String second = choice("departments", 1);
+        String type = choice("requestTypes", 0);
+        member("yao", "REQUESTER", organization);
+        member("afi", "APPROVER", organization);
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", first), json(accounts.get("yao")));
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", second), json(accounts.get("afi")));
+        route(type, step("Vérifier", first, null, 3), step("Signer", second, "yao", 2))
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("NOT_A_MEMBER"));
+        route(type, step("Vérifier", first, null, 200), step("Signer", second, "afi", 200))
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("ROUTE_TOO_LONG"));
+        route(type, step("Vérifier", first, null, 3), step("Signer", second, "afi", 2)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.processingDays").value(5)).andExpect(jsonPath("$.steps", hasSize(2)));
+
+        call("admin", put("/api/v1/mailroom/departments/{id}", second), "{\"name\":\"X\",\"active\":false}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IN_A_ROUTE"));
+
+        // Le service choisi au guichet ne compte pas : le circuit décide.
+        String id = register(mail().replace(first, second).replace("\"forward\":false", "\"forward\":true"));
+        // Le circuit change après le départ : ce document garde le sien.
+        route(type).andExpect(status().isOk()).andExpect(jsonPath("$.steps", hasSize(0)));
+
+        call("yao", get("/api/v1/mails/{id}", id)).andExpect(jsonPath("$.mail.department.id").value(first))
+                .andExpect(jsonPath("$.mail.dueOn").value(inDays(3)))
+                .andExpect(jsonPath("$.journey.finalDueOn").value(inDays(5)))
+                .andExpect(jsonPath("$.journey.expectedEnd").value(inDays(5)))
+                .andExpect(jsonPath("$.journey.steps", hasSize(2)))
+                .andExpect(jsonPath("$.journey.steps[0].department").isEmpty())
+                .andExpect(jsonPath("$.journey.steps[0].to").isNotEmpty())
+                .andExpect(jsonPath("$.journey.steps[1].action").value("Vérifier"))
+                .andExpect(jsonPath("$.journey.steps[1].to").isEmpty())
+                .andExpect(jsonPath("$.journey.upcoming[0].assignee").value("afi"));
+
+        String elsewhere = "{\"departmentId\":\"%s\",\"dueOn\":\"%s\"}".formatted(choice("departments", 2), today);
+        call("yao", post("/api/v1/mails/{id}/forwardings", id), elsewhere).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("FOLLOWS_A_ROUTE"));
+        call("agent", post("/api/v1/mails/{id}/forwardings", id), elsewhere)
+                .andExpect(jsonPath("$.code").value("REASON_REQUIRED"));
+        call("afi", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isNotFound());
+
+        // Un détour hors du circuit : l'étape quittée reste à faire.
+        call("agent", post("/api/v1/mails/{id}/forwardings", id), elsewhere.replace("}", ",\"instruction\":\"Avis\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.journey.upcoming", hasSize(2)));
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{}")
+                .andExpect(jsonPath("$.journey.steps[3].action").value("Vérifier"))
+                .andExpect(jsonPath("$.journey.upcoming", hasSize(1)));
+
+        call("yao", put("/api/v1/mails/{id}/completion", id), "{\"note\":\"Pièces complètes\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mail.status").value("FORWARDED"))
+                .andExpect(jsonPath("$.mail.assignee.name").value("afi"))
+                .andExpect(jsonPath("$.journey.steps[3].note").value("Pièces complètes"))
+                .andExpect(jsonPath("$.journey.steps[3].doneBy").value("yao"))
+                .andExpect(jsonPath("$.journey.steps[4].planned").value(true))
+                .andExpect(jsonPath("$.journey.upcoming", hasSize(0)));
+        call("yao", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isNotFound());
+        call("yao", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.mails", hasSize(0)))
+                .andExpect(jsonPath("$.handled[0].id").value(id));
+        call("yao", get("/api/v1/mails/{id}", id)).andExpect(status().isOk());
+
+        call("afi", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.mail.status").value("COMPLETED")).andExpect(jsonPath("$.mail.late").value(false))
+                .andExpect(jsonPath("$.events[0].kind").value("COMPLETED"));
+        call("afi", get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(0));
+        call("afi", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isNotFound());
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isConflict());
+
+        // Un document fini peut repartir.
+        call("agent", post("/api/v1/mails/{id}/forwardings", id), elsewhere.replace("}", ",\"instruction\":\"À revoir\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mail.status").value("FORWARDED"))
+                .andExpect(jsonPath("$.journey.steps[5].planned").value(false))
+                .andExpect(jsonPath("$.journey.completedAt").isEmpty());
+    }
+
+    @Test
+    void withoutARoute_thePersonPassesItOnFreely_andIsWarnedBeforeTheDueDate() throws Exception {
+        String first = choice("departments", 0);
+        String second = choice("departments", 1);
+        member("yao", "REQUESTER", organization);
+        member("afi", "APPROVER", organization);
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", first), json(accounts.get("yao")));
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", second), json(accounts.get("afi")));
+        String id = register(mail().replace("\"forward\":false", "\"forward\":true"));
+
+        call("yao", get("/api/v1/notifications")).andExpect(jsonPath("$.dueSoon", hasSize(0)));
+        call("yao", post("/api/v1/mails/{id}/forwardings", id),
+                "{\"departmentId\":\"%s\",\"assigneeId\":\"%s\",\"dueOn\":\"%s\",\"instruction\":\"Pour avis\"}"
+                        .formatted(second, accounts.get("afi"), inDays(1))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.journey.route").value(false))
+                .andExpect(jsonPath("$.journey.steps[1].doneBy").value("yao"))
+                .andExpect(jsonPath("$.journey.steps[2].instruction").value("Pour avis"));
+        call("afi", get("/api/v1/notifications")).andExpect(jsonPath("$.dueSoon[0].id").value(id));
+
+        // Annoncé comme doublon puis corrigé : le séjour en cours reprend.
+        String original = reference(register(mail()));
+        call("agent", put("/api/v1/mails/{id}/duplicate", id),
+                "{\"originalReference\":\"%s\",\"reason\":\"Même lettre\"}".formatted(original))
+                .andExpect(jsonPath("$.journey.steps[2].to").isNotEmpty());
+        call("agent", delete("/api/v1/mails/{id}/duplicate", id))
+                .andExpect(jsonPath("$.journey.steps[2].to").isEmpty());
+        call("afi", put("/api/v1/mails/{id}/completion", id), "{}")
+                .andExpect(jsonPath("$.mail.status").value("COMPLETED"));
+    }
+
+    private String inDays(int days) {
+        return LocalDate.parse(today).plusDays(days).toString();
+    }
+
+    private String step(String action, String department, String person, int days) {
+        return "{\"action\":\"%s\",\"departmentId\":\"%s\",\"assigneeId\":%s,\"days\":%d}".formatted(action,
+                department, person == null ? "null" : "\"" + accounts.get(person) + "\"", days);
+    }
+
+    private ResultActions route(String type, String... steps) throws Exception {
+        return call("admin", put("/api/v1/mailroom/request-types/{id}", type),
+                "{\"name\":\"%s\",\"processingDays\":10,\"active\":true,\"steps\":[%s]}"
+                        .formatted(name("requestTypes", 0), String.join(",", steps)));
+    }
+
     // --- Services et types de demande
 
     @Test

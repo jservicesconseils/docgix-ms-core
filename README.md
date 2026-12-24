@@ -1,6 +1,6 @@
 # docgix-ms-core
 
-Service des documents de DocGix : courrier, contrat, facture ou toute autre pièce. Lecture du document numérisé, enregistrement au guichet, reçu, suivi de l'original papier, registre, transmission à un service ou à une personne, notifications. Java 21 et Spring Boot, mêmes choix que [docgix-ms-identity](https://github.com/jservicesconseils/docgix-ms-identity). Dans le code, un document s'appelle `Mail` et son type `RequestType`.
+Service des documents de DocGix : courrier, contrat, facture ou toute autre pièce. Lecture du document numérisé, enregistrement au guichet, reçu, suivi de l'original papier, registre, transmission à un service ou à une personne, circuit et parcours, notifications. Java 21 et Spring Boot, mêmes choix que [docgix-ms-identity](https://github.com/jservicesconseils/docgix-ms-identity). Dans le code, un document s'appelle `Mail` et son type `RequestType`.
 
 Tickets : DFD-56 (guichet), DFD-57 (numérisation), DFD-58 (reçu), DFD-59 (registre).
 
@@ -21,9 +21,9 @@ Chaque appel porte le jeton Cognito. Le service demande à docgix-ms-identity (`
 | Rôle | Droit |
 | --- | --- |
 | Administrateur | Tout, plus les listes du guichet et les agents de chaque service |
-| Agent d'accueil, superviseur | Enregistrer, numériser, classer, transmettre |
+| Agent d'accueil, superviseur | Enregistrer, numériser, classer, transmettre, sortir un document de son circuit avec un motif |
 | Auditeur | Consulter |
-| Tous les rôles | Voir les documents confiés à eux ou à leurs services, les prendre ou les confier à un collègue du service |
+| Tous les rôles | Voir les documents confiés à eux ou à leurs services, les prendre, les confier à un collègue du service, les marquer traités, ou les transmettre s'ils ne suivent pas de circuit |
 
 Un document est toujours cherché avec l'organisation de l'appelant.
 
@@ -33,7 +33,10 @@ Un document est toujours cherché avec l'organisation de l'appelant.
 - **Listes** : services, types, canaux, originaux, déplacements et lieux appartiennent à l'organisation. `kind` dit ce qu'un choix change dans l'application. Un choix déjà utilisé se retire, il ne se supprime pas.
 - **Lecture** : le document est numérisé d'abord (`POST /mails/drafts`), lu sur cette machine, et rien ne part ailleurs. Ce qui est lu n'est qu'une proposition. Un brouillon oublié est effacé après un jour.
 - **Destinataire** : un service, et une personne si on la connaît. Sans personne, tout le service est averti et l'un d'eux prend le document.
-- **Statut** : calculé, jamais enregistré. Sans type ou sans service, le document est « à classer » ; ensuite « à transmettre », puis dans un service.
+- **Circuit** (`route_steps`) : les étapes d'un type de document (quoi faire, quel service, quelle personne, combien de jours). Le délai du type est leur somme. Le circuit est copié sur le document à la première transmission (`planned_steps`) : le modifier ensuite ne change que les suivants. Un document sorti du circuit revient ensuite à l'étape quittée. Marquer « traité » mène à l'étape suivante, puis à la fin.
+- **Parcours** (`stays`) : chaque passage chez quelqu'un, avec sa date de début, son échéance et sa fin. Les jours et les retards se calculent à la lecture, en jours du calendrier dans le fuseau de l'organisation. Qui a eu le document peut en suivre la suite.
+- **Rappel** : à partir de la veille de l'échéance, `GET /notifications` ajoute le document dans `dueSoon`.
+- **Statut** : calculé, jamais enregistré. Sans type ou sans service, le document est « à classer » ; ensuite « à transmettre », puis dans un service, puis « traité ».
 - **Reçu** : seule l'empreinte du code secret est gardée. Imprimer un nouveau reçu crée donc un nouveau code, et l'ancien ne vaut plus rien. Le code QR mène au portail, sans la référence ni le code.
 - **Copie numérisée** : un PDF, ou des photos JPEG assemblées en PDF. Remplacer une copie garde les précédentes.
 - **Historique** (`mail_events`) : qui, quoi, quand, pourquoi. `is_public` marque les jalons que le portail de suivi pourra montrer, sans la note ni le nom de l'agent.
@@ -51,5 +54,5 @@ Le bucket S3 doit être privé. Le rôle AWS du service doit autoriser `s3:PutOb
 - Antivirus sur les copies (DFD-52) : seul le format est contrôlé. À faire avant d'ouvrir le service à de vrais clients.
 - Notification par courriel (DFD-77) : elle n'existe que dans l'application. Signature d'un contrat (DFD-96).
 - Écriture à la main : Tesseract la lit mal, la fiche se remplit alors à la main.
-- Reçu envoyé par courriel, portail de suivi (DFD-62, DFD-66), clôture d'un document (DFD-74).
-- Jours fériés et jours ouvrables de l'organisation (DFD-23) : seuls le samedi et le dimanche sont sautés.
+- Reçu envoyé par courriel, portail de suivi (DFD-62, DFD-66).
+- Jours fériés et jours ouvrables de l'organisation (DFD-23) : les délais comptent tous les jours du calendrier. Seule la première échéance, au guichet, saute le samedi et le dimanche.
