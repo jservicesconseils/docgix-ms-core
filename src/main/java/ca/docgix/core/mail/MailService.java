@@ -98,7 +98,7 @@ public class MailService {
 
     private boolean isVisible(Mail mail, Caller caller) {
         // Qui a eu le document peut encore suivre la suite.
-        return caller.isMailReader() || isAddressedTo(mail, caller)
+        return caller.readsAllMail() || isAddressedTo(mail, caller)
                 || stays.isKnownTo(mail.getId(), caller.accountId());
     }
 
@@ -179,7 +179,7 @@ public class MailService {
     /** Un document transmis, que l'appelant a entre les mains ou qu'il gère depuis le guichet. */
     private Mail findHeld(Caller caller, UUID id) {
         Mail mail = find(caller, id);
-        if (!caller.isMailAgent() && !isAddressedTo(mail, caller)) {
+        if (!caller.managesAllMail() && !isAddressedTo(mail, caller)) {
             // Un collègue l'a peut-être pris à l'instant.
             throw ApiException.notFound();
         }
@@ -336,7 +336,7 @@ public class MailService {
 
     @Transactional
     public MailResponse.Details forward(Caller agent, UUID id, MailRequest.Forwarding request) {
-        Mail mail = agent.isMailAgent() ? findOpen(agent, id) : findHeld(agent, id);
+        Mail mail = agent.managesAllMail() ? findOpen(agent, id) : findHeld(agent, id);
         if (mail.getRequestType() == null) {
             throw ApiException.notClassified();
         }
@@ -353,7 +353,7 @@ public class MailService {
             mail.reach(next.get().getPosition());
         } else if (!plans.findByMailIdOrderByPosition(id).isEmpty()) {
             // Sortir du circuit : possible, mais jamais sans dire pourquoi.
-            if (!agent.isMailAgent()) {
+            if (!agent.managesAllMail()) {
                 throw ApiException.followsARoute();
             }
             if (!hasText(request.instruction())) {

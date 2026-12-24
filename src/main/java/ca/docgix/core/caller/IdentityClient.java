@@ -23,7 +23,7 @@ import java.util.List;
 @Component
 public class IdentityClient {
 
-    /** Le délai maximal avant qu'une désactivation ou un changement de rôle prenne effet ici. */
+    /** Le délai maximal avant qu'une désactivation ou un changement de groupe prenne effet ici. */
     private static final Duration FRESHNESS = Duration.ofSeconds(30);
 
     private record ErrorBody(String code, String message) {

@@ -25,7 +25,7 @@ spring:
 docgix:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
-  # docgix-ms-identity dit qui appelle et avec quel rôle.
+  # docgix-ms-identity dit qui appelle et avec quels droits.
   identity:
     url: ${IDENTITY_URL:http://localhost:8081/api/v1}
   # Imprimée sur le reçu et dans son code QR.

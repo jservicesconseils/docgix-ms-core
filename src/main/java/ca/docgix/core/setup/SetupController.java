@@ -2,6 +2,7 @@ package ca.docgix.core.setup;
 
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.CurrentCaller;
+import ca.docgix.core.caller.Permission;
 import ca.docgix.core.people.PeopleService;
 import ca.docgix.core.people.Person;
 import jakarta.validation.Valid;
@@ -25,7 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/** Les réglages du bureau du courrier : lus par les agents, changés par un administrateur. */
+/** Les réglages du bureau du courrier : lus par ceux qui ont un menu où ils servent, changés avec le droit SETTINGS_MANAGE. */
 @RestController
 @RequestMapping("/api/v1/mailroom")
 public class SetupController {
@@ -85,7 +86,8 @@ public class SetupController {
 
     @GetMapping
     public MailroomResponse get(@AuthenticationPrincipal Jwt jwt) {
-        Caller caller = ready(current.reader(jwt));
+        Caller caller = ready(current.withAny(jwt, Permission.REGISTRY_READ,
+                Permission.FRONT_DESK_REGISTER, Permission.SCAN_ADD, Permission.SETTINGS_MANAGE, Permission.USERS_READ));
         Map<MailroomList, List<ListItemResponse>> lists = setup.listItems(caller).stream().collect(
                 Collectors.groupingBy(ListItem::getList, Collectors.mapping(ListItemResponse::from,
                         Collectors.toList())));
@@ -105,81 +107,87 @@ public class SetupController {
     @ResponseStatus(HttpStatus.CREATED)
     public DepartmentResponse addDepartment(@AuthenticationPrincipal Jwt jwt,
                                             @Valid @RequestBody SetupRequest.DepartmentDetails details) {
-        return DepartmentResponse.from(setup.saveDepartment(ready(current.admin(jwt)), null, details));
+        return DepartmentResponse.from(setup.saveDepartment(ready(settingsManager(jwt)), null, details));
     }
 
     @PutMapping("/departments/{id}")
     public DepartmentResponse updateDepartment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                                @Valid @RequestBody SetupRequest.DepartmentDetails details) {
-        return DepartmentResponse.from(setup.saveDepartment(ready(current.admin(jwt)), id, details));
+        return DepartmentResponse.from(setup.saveDepartment(ready(settingsManager(jwt)), id, details));
     }
 
     @PostMapping("/request-types")
     @ResponseStatus(HttpStatus.CREATED)
     public RequestTypeResponse addRequestType(@AuthenticationPrincipal Jwt jwt,
                                               @Valid @RequestBody SetupRequest.RequestTypeDetails details) {
-        RequestType type = setup.saveRequestType(ready(current.admin(jwt)), null, details);
+        RequestType type = setup.saveRequestType(ready(settingsManager(jwt)), null, details);
         return RequestTypeResponse.from(type, setup.route(type));
     }
 
     @PutMapping("/request-types/{id}")
     public RequestTypeResponse updateRequestType(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                                  @Valid @RequestBody SetupRequest.RequestTypeDetails details) {
-        RequestType type = setup.saveRequestType(ready(current.admin(jwt)), id, details);
+        RequestType type = setup.saveRequestType(ready(settingsManager(jwt)), id, details);
         return RequestTypeResponse.from(type, setup.route(type));
     }
 
     @DeleteMapping("/departments/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteDepartment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        setup.deleteDepartment(current.admin(jwt), id);
+        setup.deleteDepartment(settingsManager(jwt), id);
     }
 
     @DeleteMapping("/request-types/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteRequestType(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        setup.deleteRequestType(current.admin(jwt), id);
+        setup.deleteRequestType(settingsManager(jwt), id);
     }
 
     @PutMapping("/departments/{id}/members")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void setMembers(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Set<UUID> accountIds) {
-        people.setMembers(ready(current.admin(jwt)), id, accountIds);
+        people.setMembers(ready(settingsManager(jwt)), id, accountIds);
     }
 
     @PutMapping("/people/{id}/departments")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void setDepartments(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                @RequestBody Set<UUID> departmentIds) {
-        people.setDepartments(ready(current.admin(jwt)), id, departmentIds);
+        Caller caller = current.withAny(jwt, Permission.SETTINGS_MANAGE, Permission.USERS_INVITE,
+                Permission.USERS_UPDATE);
+        people.setDepartments(ready(caller), id, departmentIds);
     }
 
     @PostMapping("/lists/{list}")
     @ResponseStatus(HttpStatus.CREATED)
     public ListItemResponse addListItem(@AuthenticationPrincipal Jwt jwt, @PathVariable MailroomList list,
                                         @Valid @RequestBody SetupRequest.ListItemDetails details) {
-        return ListItemResponse.from(setup.saveListItem(ready(current.admin(jwt)), list, null, details));
+        return ListItemResponse.from(setup.saveListItem(ready(settingsManager(jwt)), list, null, details));
     }
 
     @PutMapping("/lists/{list}/{id}")
     public ListItemResponse updateListItem(@AuthenticationPrincipal Jwt jwt, @PathVariable MailroomList list,
                                            @PathVariable UUID id,
                                            @Valid @RequestBody SetupRequest.ListItemDetails details) {
-        return ListItemResponse.from(setup.saveListItem(ready(current.admin(jwt)), list, id, details));
+        return ListItemResponse.from(setup.saveListItem(ready(settingsManager(jwt)), list, id, details));
     }
 
     @DeleteMapping("/lists/{list}/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteListItem(@AuthenticationPrincipal Jwt jwt, @PathVariable MailroomList list,
                                @PathVariable UUID id) {
-        setup.deleteListItem(current.admin(jwt), list, id);
+        setup.deleteListItem(settingsManager(jwt), list, id);
     }
 
     /** Les cartes de « Mes documents » : toutes, dans l'ordre voulu. */
     @PutMapping("/cards")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void setCards(@AuthenticationPrincipal Jwt jwt, @RequestBody List<InboxCards.@Valid @NotNull Card> wanted) {
-        cards.replace(ready(current.admin(jwt)), wanted);
+        cards.replace(ready(settingsManager(jwt)), wanted);
+    }
+
+    private Caller settingsManager(Jwt jwt) {
+        return current.withAny(jwt, Permission.SETTINGS_MANAGE);
     }
 
     private Caller ready(Caller caller) {

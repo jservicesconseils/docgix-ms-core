@@ -16,14 +16,13 @@ La base et les copies numérisées sont gardées dans `dev/data` : supprimer ce 
 
 ## Qui a le droit
 
-Chaque appel porte le jeton Cognito. Le service demande à docgix-ms-identity (`GET /me`) qui appelle, et garde la réponse 30 secondes : c'est le délai avant qu'une désactivation ou un changement de rôle prenne effet ici.
+Chaque appel porte le jeton Cognito. Le service demande à docgix-ms-identity (`GET /me`) qui appelle, et garde la réponse 30 secondes : c'est le délai avant qu'une désactivation ou un changement de groupe prenne effet ici.
 
-| Rôle | Droit |
-| --- | --- |
-| Administrateur | Tout, plus les listes du guichet et les agents de chaque service |
-| Agent d'accueil, superviseur | Enregistrer, numériser, classer, transmettre, sortir un document de son circuit avec un motif |
-| Auditeur | Consulter |
-| Tous les rôles | Voir les documents confiés à eux ou à leurs services, les prendre, les confier à un collègue du service, les marquer traités, ou les transmettre s'ils ne suivent pas de circuit |
+Les droits viennent des groupes de la personne, que chaque organisation règle dans docgix-ms-identity. `Permission.java` dit lesquels servent ici ; chaque adresse des contrôleurs nomme celui qu'elle demande.
+
+- `registry.read`, `front-desk.register` et `scan.add` donnent chacun la lecture de tous les documents.
+- `registry.forward` permet d'agir sur les documents confiés à d'autres, et de sortir un document de son circuit avec un motif.
+- Les droits `inbox.*` ne valent que pour les documents confiés à la personne ou à ses services. Même sans eux, elle peut les consulter.
 
 Un document est toujours cherché avec l'organisation de l'appelant.
 

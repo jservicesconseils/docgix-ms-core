@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -192,10 +193,63 @@ class MailFlowTest {
     void refusalFromTheAccountService_isPassedOn() throws Exception {
         when(identity.account("agent")).thenThrow(ApiException.identityUnavailable());
         call("agent", get("/api/v1/mails")).andExpect(status().isServiceUnavailable());
-        when(identity.account("admin")).thenReturn(new IdentityAccount(UUID.randomUUID(), "ORGANIZATION_ADMIN", "A",
+        when(identity.account("admin")).thenReturn(new IdentityAccount(UUID.randomUUID(), rights("ORGANIZATION_ADMIN"), "A",
                 false, true, new IdentityAccount.Organization(organization, "Mairie", "TG", "fr", "Africa/Lome")));
         call("admin", get("/api/v1/mails")).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MFA_REQUIRED"));
+    }
+
+    /** Chaque action demande son propre droit : en avoir un voisin ne suffit pas. */
+    @Test
+    void eachAction_needsItsOwnRight() throws Exception {
+        String id = register(mail());
+        member("reader", "registry.read", organization);
+        member("scanner", "scan.add", organization);
+        member("registrar", "front-desk.register", organization);
+        member("settings", "settings.manage", organization);
+        member("staff", "users.read,users.update", organization);
+        String move = "{\"movementId\":\"%s\",\"place\":\"Bac 3\"}".formatted(item("agent", "movements", "STORED"));
+        String required = "{\"required\":true}";
+        String forwarding = """
+                {"departmentId":"%s","assigneeId":null,"dueOn":"%s","instruction":null}"""
+                .formatted(choice("departments", 0), today);
+
+        for (String token : List.of("reader", "scanner", "registrar")) {
+            call(token, get("/api/v1/mails/{id}", id)).andExpect(status().isOk());
+            call(token, post("/api/v1/mails/{id}/movements", id), move).andExpect(status().isForbidden());
+            call(token, post("/api/v1/mails/{id}/forwardings", id), forwarding).andExpect(status().isForbidden());
+            call(token, post("/api/v1/mails/{id}/receipts?language=fr", id)).andExpect(status().isForbidden());
+        }
+        call("reader", put("/api/v1/mails/{id}/scan-requirement", id), required).andExpect(status().isForbidden());
+        call("scanner", put("/api/v1/mails/{id}/scan-requirement", id), required).andExpect(status().isOk());
+
+        call("settings", get("/api/v1/mails")).andExpect(status().isForbidden());
+        call("settings", get("/api/v1/mails/{id}", id)).andExpect(status().isNotFound());
+        call("settings", post("/api/v1/mailroom/departments"), "{\"name\":\"Archives\",\"active\":true}")
+                .andExpect(status().isCreated());
+        call("staff", get("/api/v1/mailroom")).andExpect(status().isOk());
+        call("staff", post("/api/v1/mailroom/departments"), "{\"name\":\"Autre\",\"active\":true}")
+                .andExpect(status().isForbidden());
+        call("staff", put("/api/v1/mailroom/people/{id}/departments", accounts.get("reader")),
+                "[\"%s\"]".formatted(choice("departments", 0))).andExpect(status().isNoContent());
+    }
+
+    /** Un auditeur à qui l'on confie un document le voit, mais n'y change rien. */
+    @Test
+    void addresseeWithoutTheRight_seesTheDocumentOnly() throws Exception {
+        String id = register(mail());
+        String department = choice("departments", 0);
+        call("admin", put("/api/v1/mailroom/people/{id}/departments", accounts.get("auditor")),
+                "[\"%s\"]".formatted(department)).andExpect(status().isNoContent());
+        call("agent", post("/api/v1/mails/{id}/forwardings", id), """
+                {"departmentId":"%s","assigneeId":"%s","dueOn":"%s","instruction":null}"""
+                .formatted(department, accounts.get("auditor"), today)).andExpect(status().isOk());
+
+        call("auditor", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.mails", hasSize(1)));
+        call("auditor", put("/api/v1/mails/{id}/completion", id), "{\"note\":null}").andExpect(status().isForbidden());
+        call("auditor", put("/api/v1/mails/{id}/assignee", id),
+                "{\"accountId\":\"%s\"}".formatted(accounts.get("auditor"))).andExpect(status().isForbidden());
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{\"note\":null}").andExpect(status().isOk());
     }
 
     // --- Circuit et parcours
@@ -647,11 +701,30 @@ class MailFlowTest {
 
     private void member(String token, String role, UUID organizationId) {
         UUID id = accounts.computeIfAbsent(token, name -> UUID.randomUUID());
-        when(identity.account(token)).thenReturn(new IdentityAccount(id, role, token, false, false,
+        when(identity.account(token)).thenReturn(new IdentityAccount(id, rights(role), token, false, false,
                 new IdentityAccount.Organization(organizationId, "Mairie de Novikopé", "TG", "fr", "Africa/Lome")));
         colleagues.computeIfAbsent(organizationId, any -> new ArrayList<>())
                 .add(new Colleague(id, token, "Agent", "ACTIVE"));
         when(identity.directory(token)).thenReturn(colleagues.get(organizationId));
+    }
+
+    /** Les droits des groupes de départ (DefaultGroups.java, docgix-ms-identity) ; un autre nom est un droit seul. */
+    private static Set<String> rights(String group) {
+        Set<String> inbox = Set.of("inbox.complete", "inbox.assign", "inbox.forward");
+        Set<String> desk = Set.of("front-desk.register", "front-desk.receipt", "registry.read", "registry.classify",
+                "registry.forward", "registry.move", "scan.add");
+        return switch (group) {
+            case "ORGANIZATION_ADMIN" -> union(union(inbox, desk), Set.of("settings.manage", "users.read",
+                    "users.invite", "users.update", "groups.read"));
+            case "FRONT_DESK" -> union(inbox, desk);
+            case "AUDITOR" -> Set.of("registry.read");
+            case "REQUESTER", "APPROVER" -> inbox;
+            default -> Set.of(group.split(","));
+        };
+    }
+
+    private static Set<String> union(Set<String> first, Set<String> second) {
+        return Stream.concat(first.stream(), second.stream()).collect(Collectors.toSet());
     }
 
     private String mail() throws Exception {

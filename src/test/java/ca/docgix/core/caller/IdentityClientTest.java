@@ -46,12 +46,14 @@ class IdentityClientTest {
     @Test
     void readsTheAccount_andAsksOnlyOnceForTheSameToken() {
         body = """
-                {"id":"6f1c1c0e-0000-4000-8000-000000000001","type":"ORGANIZATION","role":"FRONT_DESK",
+                {"id":"6f1c1c0e-0000-4000-8000-000000000001","type":"ORGANIZATION","role":"MEMBER",
+                 "permissions":["registry.read","groups.read"],
                  "fullName":"Ama","mfaEnabled":false,"mfaRequired":false,"organization":{
                  "id":"6f1c1c0e-0000-4000-8000-000000000002","name":"Mairie","countryCode":"TG","language":"fr","timeZone":"Africa/Lome",
                  "city":"Novikopé"}}""";
 
         assertThat(client.account("jeton").organization().timeZone()).isEqualTo("Africa/Lome");
+        assertThat(client.account("jeton").permissions()).contains("registry.read");
         client.account("jeton");
 
         assertThat(authorizations).containsExactly("Bearer jeton");

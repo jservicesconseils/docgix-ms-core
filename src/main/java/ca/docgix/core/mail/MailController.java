@@ -2,6 +2,7 @@ package ca.docgix.core.mail;
 
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.CurrentCaller;
+import ca.docgix.core.caller.Permission;
 import ca.docgix.core.receipt.ReceiptLanguage;
 import ca.docgix.core.setup.MailroomSetup;
 import jakarta.validation.Valid;
@@ -55,7 +56,7 @@ public class MailController {
         return mails.details(current.member(jwt), id);
     }
 
-    /** Ouvert à tous les rôles : les courriers adressés à l'appelant ou à ses services. */
+    /** Ouvert à tous les membres : les courriers adressés à l'appelant ou à ses services. */
     @GetMapping("/inbox")
     public MailResponse.Inbox inbox(@AuthenticationPrincipal Jwt jwt) {
         return mails.inbox(current.member(jwt));
@@ -65,14 +66,15 @@ public class MailController {
     @PutMapping("/{id}/assignee")
     public MailResponse.Details assign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                        @Valid @RequestBody MailRequest.Assignment request) {
-        return mails.assign(current.member(jwt), id, request.accountId());
+        return mails.assign(current.withAny(jwt, Permission.INBOX_ASSIGN, Permission.REGISTRY_FORWARD),
+                id, request.accountId());
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MailResponse.Details register(@AuthenticationPrincipal Jwt jwt,
                                          @Valid @RequestBody MailRequest.Registration request) {
-        Caller agent = current.mailAgent(jwt);
+        Caller agent = current.withAny(jwt, Permission.FRONT_DESK_REGISTER);
         mailroom.ensureReady(agent);
         return mails.register(agent, request);
     }
@@ -80,58 +82,61 @@ public class MailController {
     @PutMapping("/{id}/classification")
     public MailResponse.Details classify(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                          @Valid @RequestBody MailRequest.Classification request) {
-        return mails.classify(current.mailAgent(jwt), id, request);
+        return mails.classify(current.withAny(jwt, Permission.REGISTRY_CLASSIFY), id, request);
     }
 
     /** Placer un document dans une étape de travail de l'organisation, ou l'en sortir. */
     @PutMapping("/{id}/step")
     public MailResponse.Details place(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                       @RequestBody MailRequest.Placement request) {
-        return mails.place(current.member(jwt), id, request.stepId());
+        return mails.place(current.withAny(jwt, Permission.INBOX_COMPLETE, Permission.REGISTRY_FORWARD),
+                id, request.stepId());
     }
 
     /** Fini : le document passe à l'étape suivante de son circuit, ou il est traité. */
     @PutMapping("/{id}/completion")
     public MailResponse.Details complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                          @Valid @RequestBody MailRequest.Completion request) {
-        return mails.complete(current.member(jwt), id, request.note());
+        return mails.complete(current.withAny(jwt, Permission.INBOX_COMPLETE, Permission.REGISTRY_FORWARD),
+                id, request.note());
     }
 
     /** Un agent du guichet, ou la personne qui a le document quand il ne suit pas de circuit. */
     @PostMapping("/{id}/forwardings")
     public MailResponse.Details forward(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                         @Valid @RequestBody MailRequest.Forwarding request) {
-        return mails.forward(current.member(jwt), id, request);
+        return mails.forward(current.withAny(jwt, Permission.INBOX_FORWARD, Permission.REGISTRY_FORWARD),
+                id, request);
     }
 
     @PutMapping("/{id}/duplicate")
     public MailResponse.Details linkDuplicate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                               @Valid @RequestBody MailRequest.Duplicate request) {
-        return mails.linkDuplicate(current.mailAgent(jwt), id, request);
+        return mails.linkDuplicate(current.withAny(jwt, Permission.REGISTRY_CLASSIFY), id, request);
     }
 
     @DeleteMapping("/{id}/duplicate")
     public MailResponse.Details unlinkDuplicate(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return mails.unlinkDuplicate(current.mailAgent(jwt), id);
+        return mails.unlinkDuplicate(current.withAny(jwt, Permission.REGISTRY_CLASSIFY), id);
     }
 
     @PostMapping("/{id}/movements")
     public MailResponse.Details move(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                      @Valid @RequestBody MailRequest.Move request) {
-        return mails.move(current.mailAgent(jwt), id, request);
+        return mails.move(current.withAny(jwt, Permission.REGISTRY_MOVE), id, request);
     }
 
     /** Un PDF à imprimer. Le code secret n'existe que dans cette réponse. */
     @PostMapping("/{id}/receipts")
     public ResponseEntity<byte[]> issueReceipt(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                                @RequestParam ReceiptLanguage language) {
-        return pdf(mails.issueReceipt(current.mailAgent(jwt), id, language));
+        return pdf(mails.issueReceipt(current.withAny(jwt, Permission.FRONT_DESK_RECEIPT), id, language));
     }
 
     @PutMapping("/{id}/scan-requirement")
     public MailResponse.Details requireScan(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                             @Valid @RequestBody MailRequest.ScanRequirement request) {
-        return mails.requireScan(current.mailAgent(jwt), id, request.required());
+        return mails.requireScan(current.withAny(jwt, Permission.SCAN_ADD), id, request.required());
     }
 
     /** Numériser d'abord : garde le document et propose ce qui y est lu. {@code draftId} l'attache ensuite au courrier. */
@@ -139,7 +144,7 @@ public class MailController {
     @ResponseStatus(HttpStatus.CREATED)
     public MailResponse.Draft addDraft(@AuthenticationPrincipal Jwt jwt, @RequestParam List<MultipartFile> files)
             throws IOException {
-        Caller agent = current.mailAgent(jwt);
+        Caller agent = current.withAny(jwt, Permission.FRONT_DESK_REGISTER);
         mailroom.ensureReady(agent);
         return scans.addDraft(agent, contents(files));
     }
@@ -149,7 +154,7 @@ public class MailController {
     @ResponseStatus(HttpStatus.CREATED)
     public MailResponse.Details addScan(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                         @RequestParam List<MultipartFile> files) throws IOException {
-        Caller agent = current.mailAgent(jwt);
+        Caller agent = current.withAny(jwt, Permission.SCAN_ADD);
         scans.add(agent, id, contents(files));
         return mails.details(agent, id);
     }
