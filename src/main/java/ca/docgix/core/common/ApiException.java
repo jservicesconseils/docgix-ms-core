@@ -75,6 +75,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "PAST_DUE_DATE", "L'échéance est déjà passée");
     }
 
+    public static ApiException invalidPeriod() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_PERIOD",
+                "La période doit finir après son début, et durer trois ans au plus");
+    }
+
     public static ApiException reasonRequired() {
         return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "REASON_REQUIRED",
                 "Un motif est obligatoire pour corriger un classement ou sortir du circuit");

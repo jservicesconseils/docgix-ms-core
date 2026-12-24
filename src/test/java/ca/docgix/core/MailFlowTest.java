@@ -106,6 +106,31 @@ class MailFlowTest {
         member("stranger", "ORGANIZATION_ADMIN", UUID.randomUUID());
     }
 
+    // --- Statistiques
+
+    @Test
+    void statistics_followTheRightsOfTheCaller_andStayInTheOrganization() throws Exception {
+        member("viewer", "statistics.read", organization);
+        member("manager", "statistics.read,statistics.people", organization);
+        member("neighbour", "statistics.read", UUID.randomUUID());
+        String id = register(mail().replace("\"forward\":false", "\"forward\":true"));
+
+        call("viewer", get("/api/v1/statistics").param("from", today)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totals.received").value(1))
+                .andExpect(jsonPath("$.totals.open").value(1))
+                .andExpect(jsonPath("$.types[0].name").value(name("requestTypes", 0)))
+                .andExpect(jsonPath("$.departments[?(@.open==1)].id")
+                        .value(choice("departments", 0)))
+                .andExpect(jsonPath("$.people").isEmpty());
+        call("manager", get("/api/v1/statistics").param("from", today)).andExpect(jsonPath("$.people").isArray());
+        call("neighbour", get("/api/v1/statistics").param("from", today))
+                .andExpect(jsonPath("$.totals.received").value(0));
+
+        call("agent", get("/api/v1/statistics").param("from", today)).andExpect(status().isForbidden());
+        call("viewer", get("/api/v1/statistics").param("from", "2026-02-01").param("to", "2026-01-01"))
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INVALID_PERIOD"));
+    }
+
     // --- Enregistrement (DFD-56)
 
     @Test

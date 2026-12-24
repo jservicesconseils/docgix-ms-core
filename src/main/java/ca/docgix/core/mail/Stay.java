@@ -28,6 +28,10 @@ public class Stay {
     @Column(updatable = false)
     private String department;
 
+    /** Le même service, pour les statistiques : son nom peut changer ensuite. */
+    @Column(updatable = false)
+    private UUID departmentId;
+
     @Column(updatable = false)
     private UUID assigneeId;
 
@@ -75,6 +79,7 @@ public class Stay {
         this.mailId = mail.getId();
         this.position = position;
         this.department = atTheDesk ? null : mail.getDepartment().getName();
+        this.departmentId = atTheDesk ? null : mail.getDepartment().getId();
         this.assigneeId = atTheDesk ? null : mail.getAssigneeId();
         this.assignee = atTheDesk ? null : mail.getAssigneeName();
         this.action = action;

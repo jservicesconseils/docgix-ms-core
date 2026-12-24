@@ -10,6 +10,9 @@ import java.util.Set;
  * les donne, avec les menus où ils se trouvent.
  */
 public enum Permission {
+    STATISTICS_READ("statistics.read"),
+    /** Le temps passé par chaque employé, en plus du reste. */
+    STATISTICS_PEOPLE("statistics.people"),
     INBOX_COMPLETE("inbox.complete"),
     INBOX_ASSIGN("inbox.assign"),
     INBOX_FORWARD("inbox.forward"),
