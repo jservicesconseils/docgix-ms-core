@@ -3,6 +3,7 @@ package ca.docgix.core.notification;
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.mail.Mail;
 import ca.docgix.core.mail.MailResponse;
+import ca.docgix.core.mail.MailStatus;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,14 +17,16 @@ public class NotificationService {
 
     private static final int SHOWN = 20;
 
+    /** @param returned une signature a été refusée : le document est revenu à la personne qui l'a enregistré */
     public record Item(UUID id, UUID mailId, String reference, String subject, String depositorName, String department,
-                       boolean personal, Instant at, boolean read) {
+                       boolean personal, boolean toSign, boolean returned, Instant at, boolean read) {
 
         static Item from(Notification notification) {
             Mail mail = notification.getMail();
             return new Item(notification.getId(), mail.getId(), mail.getReference(), mail.getSubject(),
                     mail.getDepositorName(), mail.getDepartment() == null ? null : mail.getDepartment().getName(),
-                    notification.isPersonal(), notification.getCreatedAt(), notification.isRead());
+                    notification.isPersonal(), mail.isToSign(),
+                    mail.getStatus() == MailStatus.TO_FORWARD, notification.getCreatedAt(), notification.isRead());
         }
     }
 
