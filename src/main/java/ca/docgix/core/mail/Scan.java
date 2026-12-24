@@ -91,6 +91,10 @@ public class Scan {
         return pageCount;
     }
 
+    public String getSha256() {
+        return sha256;
+    }
+
     public Instant getAt() {
         return at;
     }

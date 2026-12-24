@@ -45,6 +45,8 @@ public class MailService {
     private final ScanRepository scans;
     private final StayRepository stays;
     private final PlannedStepRepository plans;
+    private final SignatureRepository signatures;
+    private final SignatureCodeRepository codes;
     private final MailroomRepository mailrooms;
     private final RequestTypeRepository requestTypes;
     private final DepartmentRepository departments;
@@ -57,7 +59,7 @@ public class MailService {
 
     public MailService(MailRepository mails, MailEventRepository events, MovementRepository movements,
                        ScanRepository scans, StayRepository stays, PlannedStepRepository plans,
-                       MailroomRepository mailrooms, RequestTypeRepository requestTypes,
+                       SignatureRepository signatures, SignatureCodeRepository codes, MailroomRepository mailrooms, RequestTypeRepository requestTypes,
                        DepartmentRepository departments, ScanDraftRepository drafts, SetupService setup,
                        PeopleService people, InboxCards cards, NotificationService notifications, ReceiptDocument receipts) {
         this.mails = mails;
@@ -66,6 +68,8 @@ public class MailService {
         this.scans = scans;
         this.stays = stays;
         this.plans = plans;
+        this.signatures = signatures;
+        this.codes = codes;
         this.mailrooms = mailrooms;
         this.requestTypes = requestTypes;
         this.departments = departments;
@@ -162,10 +166,18 @@ public class MailService {
     @Transactional
     public MailResponse.Details complete(Caller caller, UUID id, String note) {
         Mail mail = findHeld(caller, id);
+        if (mail.isToSign()) {
+            throw ApiException.signatureRequired();
+        }
         Instant now = Instant.now();
         String done = hasText(note) ? note.trim() : null;
         Optional<PlannedStep> next = nextStep(mail);
         record(mail, next.isPresent() ? MailEventKind.STEP_DONE : MailEventKind.COMPLETED, caller, done, now);
+        advance(mail, next, done, caller, now);
+        return details(mail, caller);
+    }
+
+    private void advance(Mail mail, Optional<PlannedStep> next, String done, Caller caller, Instant now) {
         currentStay(mail).end(caller, done, now);
         if (next.isPresent()) {
             follow(mail, next.get(), null, caller, now);
@@ -173,7 +185,94 @@ public class MailService {
             mail.complete(now);
             notifications.withdraw(mail);
         }
+    }
+
+    /**
+     * Le document que l'appelant doit signer. Gérer tout le registre ne suffit pas :
+     * seule la personne prévue signe, ou quelqu'un du service si personne n'est nommé.
+     *
+     * @param version celle que la personne a lue
+     */
+    @Transactional
+    Mail requireSignable(Caller caller, UUID id, int version) {
+        Mail mail = requireAsked(caller, id);
+        if (mail.getScanVersion() == 0) {
+            throw ApiException.nothingToSign();
+        }
+        if (mail.getScanVersion() != version) {
+            throw ApiException.documentChanged();
+        }
+        return mail;
+    }
+
+    private Mail requireAsked(Caller caller, UUID id) {
+        Mail mail = find(caller, id);
+        if (!isAddressedTo(mail, caller)) {
+            throw ApiException.notFound();
+        }
+        if (!mail.isToSign()) {
+            throw ApiException.notToSign();
+        }
+        return mail;
+    }
+
+    /** L'étape du circuit en cours ; nulle si le document est chez cette personne hors du circuit. */
+    Integer plannedPosition(Mail mail) {
+        return currentStay(mail).isPlanned() ? mail.getRoutePosition() : null;
+    }
+
+    /** Signé : l'étape est finie, et le document suit son chemin. */
+    void signed(Mail mail, Caller signer, Instant now) {
+        mail.sign();
+        record(mail, MailEventKind.SIGNED, signer, null, now);
+        Optional<PlannedStep> next = nextStep(mail);
+        if (next.isEmpty()) {
+            // Une milliseconde plus tard, pour que le tri par date garde cet ordre.
+            record(mail, MailEventKind.COMPLETED, signer, null, now.plusMillis(1));
+        }
+        advance(mail, next, null, signer, now.plusMillis(1));
+    }
+
+    /** Le guichet corrige et transmet à nouveau : le circuit reprend à l'étape refusée. */
+    @Transactional
+    public MailResponse.Details refuseSignature(Caller caller, UUID id, String reason) {
+        Mail mail = requireAsked(caller, id);
+        Instant now = Instant.now();
+        String why = reason.trim();
+        record(mail, MailEventKind.SIGNATURE_REFUSED, caller, why, now);
+        Stay refused = currentStay(mail);
+        refused.end(caller, why, now);
+        if (refused.isPlanned()) {
+            mail.reach(mail.getRoutePosition() - 1);
+        }
+        mail.returnToDesk(WorkDays.after(caller.today(), 1));
+        startStay(mail, null, false, why, caller, now);
+        notifications.announce(mail, List.of(mail.getRegisteredBy()), true, now);
         return details(mail, caller);
+    }
+
+    /**
+     * La copie vient d'être remplacée : ce qui a été signé portait sur une autre
+     * version. Le circuit repart de la première signature à refaire.
+     */
+    void voidSignatures(Mail mail, Caller agent, Instant now) {
+        codes.cancel(mail.getId());
+        List<Signature> valid = signatures.findByMailIdAndVoidedAtIsNull(mail.getId());
+        if (valid.isEmpty()) {
+            return;
+        }
+        if (mail.getStatus() == MailStatus.COMPLETED) {
+            throw ApiException.signedDocument();
+        }
+        valid.forEach(signature -> signature.cancel(now));
+        record(mail, MailEventKind.SIGNATURES_VOIDED, agent, null, now);
+        valid.stream().map(Signature::getRoutePosition).filter(Objects::nonNull).min(Integer::compare)
+                .ifPresent(first -> {
+                    mail.reach(first - 1);
+                    if (mail.getStatus() == MailStatus.FORWARDED) {
+                        nextStep(mail).ifPresent(step -> follow(mail, step, null, agent, now));
+                    }
+                });
     }
 
     /** Un document transmis, que l'appelant a entre les mains ou qu'il gère depuis le guichet. */
@@ -203,12 +302,13 @@ public class MailService {
         UUID wanted = step.getAssigneeId() == null ? chosen : step.getAssigneeId();
         mail.assign(wanted == null ? null : people.findMember(by, department.getId(), wanted).orElse(null));
         mail.reach(step.getPosition());
-        send(mail, department, WorkDays.after(by.today(), step.getDays()), step.getAction(), true, null, by, now);
+        send(mail, department, WorkDays.after(by.today(), step.getDays()), step.getAction(), true,
+                step.isSignature(), null, by, now);
     }
 
     /** Le circuit du type est copié à la première transmission. */
     private void plan(Mail mail) {
-        if (!mail.isForwarded()) {
+        if (!mail.isForwarded() && plans.findByMailIdOrderByPosition(mail.getId()).isEmpty()) {
             setup.route(mail.getRequestType()).forEach(step -> plans.save(new PlannedStep(mail.getId(), step)));
         }
     }
@@ -280,8 +380,8 @@ public class MailService {
             } else if (department == null) {
                 throw ApiException.notClassified();
             } else {
-                send(mail, department, WorkDays.after(agent.today(), type.getProcessingDays()), null, false, null,
-                        agent, now);
+                send(mail, department, WorkDays.after(agent.today(), type.getProcessingDays()), null, false, false,
+                        null, agent, now);
             }
         }
         return details(mail, agent);
@@ -366,13 +466,13 @@ public class MailService {
             }
         }
         send(mail, department, request.dueOn(), next.map(PlannedStep::getAction).orElse(null), next.isPresent(),
-                request.instruction(), agent, Instant.now());
+                request.asksForSignature() || next.filter(PlannedStep::isSignature).isPresent(), request.instruction(), agent, Instant.now());
         return details(mail, agent);
     }
 
     private void send(Mail mail, Department department, LocalDate dueOn, String action, boolean planned,
-                      String instruction, Caller agent, Instant now) {
-        mail.forward(department, dueOn, mail.getRegisteredAt().atZone(agent.timeZone()).toLocalDate(), now);
+                      boolean toSign, String instruction, Caller agent, Instant now) {
+        mail.forward(department, dueOn, toSign, mail.getRegisteredAt().atZone(agent.timeZone()).toLocalDate(), now);
         // Une milliseconde plus tard qu'une réception enregistrée au même moment, pour l'ordre de l'historique.
         record(mail, MailEventKind.FORWARDED, agent, instruction, now.plusMillis(1));
         startStay(mail, action, planned, hasText(instruction) ? instruction.trim() : null, agent, now);
@@ -464,6 +564,7 @@ public class MailService {
                 events.findByMailIdOrderByAtDesc(id).stream().map(MailResponse.Event::from).toList(),
                 movements.findByMailIdOrderByAtDesc(id).stream().map(MailResponse.Move::from).toList(),
                 scans.findByMailIdOrderByVersionDesc(id).stream().map(MailResponse.Copy::from).toList(),
+                signatures.findByMailIdOrderByVersion(id).stream().map(MailResponse.Signed::from).toList(),
                 Journey.of(mail, stays.findByMailIdOrderByPosition(id), plans.findByMailIdOrderByPosition(id),
                         caller.timeZone(), caller.today()));
     }

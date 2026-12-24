@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Le parcours d'un document : chez qui il a été, combien de jours, et ce qui
@@ -24,12 +25,13 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
      * @param department nul : au guichet
      * @param to         nul : c'est là que se trouve le document
      */
-    public record Step(String department, String assignee, String action, boolean planned, String instruction,
-                       Instant from, String sentBy, LocalDate dueOn, Instant to, String doneBy, String note,
+    public record Step(String department, String assignee, String action, boolean planned, boolean signature,
+                       String instruction, Instant from, String sentBy, LocalDate dueOn, Instant to, String doneBy, String note,
                        int days, int lateDays) {
     }
 
-    public record Next(String department, String assignee, String action, int days, LocalDate expectedOn) {
+    public record Next(UUID departmentId, String department, UUID assigneeId, String assignee, String action,
+                       boolean signature, int days, LocalDate expectedOn) {
     }
 
     static Journey of(Mail mail, List<Stay> stays, List<PlannedStep> plan, ZoneId zone, LocalDate today) {
@@ -37,6 +39,7 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
         for (Stay stay : stays) {
             LocalDate end = stay.getEndedAt() == null ? today : day(stay.getEndedAt(), zone);
             steps.add(new Step(stay.getDepartment(), stay.getAssignee(), stay.getAction(), stay.isPlanned(),
+                    stay.isSignature(),
                     stay.getInstruction(), stay.getStartedAt(), stay.getStartedByName(), stay.getDueOn(),
                     stay.getEndedAt(), stay.getEndedByName(), stay.getNote(),
                     WorkDays.between(day(stay.getStartedAt(), zone), end), WorkDays.between(stay.getDueOn(), end)));
@@ -45,11 +48,12 @@ public record Journey(boolean route, int days, LocalDate finalDueOn, int lateDay
         List<Next> upcoming = new ArrayList<>();
         // En retard, la suite ne peut pas commencer avant aujourd'hui.
         LocalDate expected = mail.getDueOn().isBefore(today) ? today : mail.getDueOn();
-        if (mail.getStatus() == MailStatus.FORWARDED) {
+        if (mail.getStatus() == MailStatus.FORWARDED || mail.getStatus() == MailStatus.TO_FORWARD) {
             for (PlannedStep step : plan) {
                 if (step.getPosition() > mail.getRoutePosition()) {
                     expected = WorkDays.after(expected, step.getDays());
-                    upcoming.add(new Next(step.getDepartment().getName(), step.getAssigneeName(), step.getAction(),
+                    upcoming.add(new Next(step.getDepartment().getId(), step.getDepartment().getName(),
+                            step.getAssigneeId(), step.getAssigneeName(), step.getAction(), step.isSignature(),
                             step.getDays(), expected));
                 }
             }

@@ -5,8 +5,10 @@ import ca.docgix.core.caller.CurrentCaller;
 import ca.docgix.core.caller.Permission;
 import ca.docgix.core.receipt.ReceiptLanguage;
 import ca.docgix.core.setup.MailroomSetup;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -36,12 +38,15 @@ public class MailController {
 
     private final MailService mails;
     private final ScanService scans;
+    private final SignatureService signatures;
     private final MailroomSetup mailroom;
     private final CurrentCaller current;
 
-    public MailController(MailService mails, ScanService scans, MailroomSetup mailroom, CurrentCaller current) {
+    public MailController(MailService mails, ScanService scans, SignatureService signatures,
+                          MailroomSetup mailroom, CurrentCaller current) {
         this.mails = mails;
         this.scans = scans;
+        this.signatures = signatures;
         this.mailroom = mailroom;
         this.current = current;
     }
@@ -107,6 +112,31 @@ public class MailController {
                                         @Valid @RequestBody MailRequest.Forwarding request) {
         return mails.forward(current.withAny(jwt, Permission.INBOX_FORWARD, Permission.REGISTRY_FORWARD),
                 id, request);
+    }
+
+    /** Envoie au signataire, par courriel, le code qui confirme son identité. */
+    @PostMapping("/{id}/signature-code")
+    public MailResponse.CodeSent sendSignatureCode(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                                   @Valid @RequestBody MailRequest.SignatureCodeRequest request) {
+        return signatures.sendCode(current.withAny(jwt, Permission.INBOX_SIGN), id, request.version());
+    }
+
+    /** Signe la version lue. Le document signé devient une nouvelle version et passe à l'étape suivante. */
+    @PostMapping("/{id}/signatures")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MailResponse.Details sign(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                     @Valid @RequestBody MailRequest.Signing request, HttpServletRequest http) {
+        Caller signer = current.withAny(jwt, Permission.INBOX_SIGN);
+        signatures.sign(signer, id, request,
+                new Signature.Origin(http.getRemoteAddr(), http.getHeader(HttpHeaders.USER_AGENT)));
+        return mails.details(signer, id);
+    }
+
+    /** Le document revient au guichet, avec le motif. */
+    @PostMapping("/{id}/signature-refusal")
+    public MailResponse.Details refuseSignature(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                                @Valid @RequestBody MailRequest.Refusal request) {
+        return mails.refuseSignature(current.withAny(jwt, Permission.INBOX_SIGN), id, request.reason());
     }
 
     @PutMapping("/{id}/duplicate")

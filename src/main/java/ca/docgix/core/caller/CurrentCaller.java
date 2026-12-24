@@ -54,7 +54,8 @@ public class CurrentCaller {
         if (account.mfaRequired() && !account.mfaEnabled()) {
             throw ApiException.mfaRequired();
         }
-        return new Caller(account.id(), account.fullName(), organization.id(), organization.name(),
+        return new Caller(account.id(), account.email(), account.fullName(), account.jobTitle(),
+                organization.id(), organization.name(),
                 organization.language(), ZoneId.of(organization.timeZone()),
                 organization.countryCode(), Permission.of(account.permissions()), jwt.getTokenValue());
     }

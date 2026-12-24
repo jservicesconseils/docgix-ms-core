@@ -8,6 +8,10 @@ spring:
   flyway:
     schemas: core
 
+# L'adresse du signataire est celle annoncée par le répartiteur de charge, pas la sienne.
+server:
+  forward-headers-strategy: native
+
 docgix:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
@@ -18,6 +22,9 @@ docgix:
   storage:
     bucket: ${SCANS_BUCKET}
     region: ${SCANS_BUCKET_REGION}
+  email:
+    from: ${EMAIL_FROM}
+    region: ${EMAIL_REGION}
   cognito:
     region: ${COGNITO_REGION}
     user-pool-id: ${COGNITO_USER_POOL_ID}

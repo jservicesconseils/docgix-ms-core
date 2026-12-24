@@ -42,6 +42,10 @@ public class PlannedStep {
     @Column(nullable = false, updatable = false)
     private int days;
 
+    /** L'étape ne se termine qu'en signant le document. */
+    @Column(nullable = false, updatable = false)
+    private boolean signature;
+
     protected PlannedStep() {
     }
 
@@ -54,6 +58,7 @@ public class PlannedStep {
         this.assigneeId = step.getAssigneeId();
         this.assigneeName = step.getAssigneeName();
         this.days = step.getDays();
+        this.signature = step.isSignature();
     }
 
     public int getPosition() {
@@ -78,5 +83,9 @@ public class PlannedStep {
 
     public int getDays() {
         return days;
+    }
+
+    public boolean isSignature() {
+        return signature;
     }
 }

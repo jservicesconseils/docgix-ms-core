@@ -40,6 +40,10 @@ public class Stay {
     @Column(nullable = false, updatable = false)
     private boolean planned;
 
+    /** Une signature est demandée à cette étape. */
+    @Column(nullable = false, updatable = false)
+    private boolean signature;
+
     @Column(updatable = false)
     private String instruction;
 
@@ -75,6 +79,7 @@ public class Stay {
         this.assignee = atTheDesk ? null : mail.getAssigneeName();
         this.action = action;
         this.planned = planned;
+        this.signature = mail.isToSign();
         this.instruction = instruction;
         this.dueOn = mail.getDueOn();
         this.startedAt = now;
@@ -114,6 +119,10 @@ public class Stay {
 
     public boolean isPlanned() {
         return planned;
+    }
+
+    public boolean isSignature() {
+        return signature;
     }
 
     public String getInstruction() {

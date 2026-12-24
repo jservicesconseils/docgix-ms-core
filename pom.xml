@@ -82,7 +82,13 @@
       <artifactId>s3</artifactId>
     </dependency>
 
-    <!-- Reçu et assemblage des pages numérisées -->
+    <!-- Courriels, en production -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>sesv2</artifactId>
+    </dependency>
+
+    <!-- Reçu, page de signature et assemblage des pages numérisées -->
     <dependency>
       <groupId>org.apache.pdfbox</groupId>
       <artifactId>pdfbox</artifactId>

@@ -25,9 +25,14 @@ public final class SetupRequest {
                                      @Size(max = 20) List<@Valid @NotNull RouteStepDetails> steps) {
     }
 
-    /** Une étape du circuit. Sans {@code assigneeId}, tout le service est averti. */
+    /** Une étape du circuit. Sans {@code assigneeId}, tout le service est averti. {@code signature} : elle ne se termine qu'en signant ; nul : non. */
     public record RouteStepDetails(@NotBlank @Size(max = 100) String action, @NotNull UUID departmentId,
-                                   UUID assigneeId, @NotNull @Min(1) @Max(365) Integer days) {
+                                   UUID assigneeId, @NotNull @Min(1) @Max(365) Integer days,
+                                   Boolean signature) {
+
+        boolean asksForSignature() {
+            return Boolean.TRUE.equals(signature);
+        }
     }
 
     /** {@code kind} : l'effet du choix, voir {@link MailroomList}. */

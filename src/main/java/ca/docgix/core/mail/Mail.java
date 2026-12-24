@@ -104,6 +104,10 @@ public class Mail {
     /** Jour où tout devrait être fini, d'après le délai du type. Fixé à la première transmission. */
     private LocalDate finalDueOn;
 
+    /** La personne qui l'a doit le signer avant qu'il puisse avancer. */
+    @Column(nullable = false)
+    private boolean toSign;
+
     /** Nul : tout le service le voit, et quelqu'un le prend. */
     private UUID assigneeId;
 
@@ -161,7 +165,7 @@ public class Mail {
     }
 
     /** {@code registeredOn} : le délai du type court depuis l'enregistrement. */
-    void forward(Department department, LocalDate dueOn, LocalDate registeredOn, Instant now) {
+    void forward(Department department, LocalDate dueOn, boolean toSign, LocalDate registeredOn, Instant now) {
         if (finalDueOn == null) {
             this.finalDueOn = WorkDays.after(registeredOn, requestType.getProcessingDays());
         }
@@ -169,7 +173,21 @@ public class Mail {
         this.step = null;
         this.department = department;
         this.dueOn = dueOn;
+        this.toSign = toSign;
         this.forwardedAt = now;
+    }
+
+    /** De nouveau à transmettre, par le guichet. */
+    void returnToDesk(LocalDate dueOn) {
+        this.forwardedAt = null;
+        this.step = null;
+        this.toSign = false;
+        this.dueOn = dueOn;
+        assign(null);
+    }
+
+    void sign() {
+        this.toSign = false;
     }
 
     void assign(Colleague person) {
@@ -220,7 +238,7 @@ public class Mail {
         return isClassified() ? MailStatus.TO_FORWARD : MailStatus.TO_CLASSIFY;
     }
 
-    /** Vrai aussi une fois traité. */
+    /** Vrai aussi une fois traité ; faux si une signature refusée l'a renvoyé au guichet. */
     public boolean isForwarded() {
         return forwardedAt != null;
     }
@@ -267,6 +285,10 @@ public class Mail {
 
     public Instant getRegisteredAt() {
         return registeredAt;
+    }
+
+    public UUID getRegisteredBy() {
+        return registeredBy;
     }
 
     public String getRegisteredByName() {
@@ -319,6 +341,10 @@ public class Mail {
 
     public LocalDate getFinalDueOn() {
         return finalDueOn;
+    }
+
+    public boolean isToSign() {
+        return toSign;
     }
 
     public UUID getAssigneeId() {

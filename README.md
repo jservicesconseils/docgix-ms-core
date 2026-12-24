@@ -1,8 +1,8 @@
 # docgix-ms-core
 
-Service des documents de DocGix : courrier, contrat, facture ou toute autre pièce. Lecture du document numérisé, enregistrement au guichet, reçu, suivi de l'original papier, registre, transmission à un service ou à une personne, circuit et parcours, notifications. Java 21 et Spring Boot, mêmes choix que [docgix-ms-identity](https://github.com/jservicesconseils/docgix-ms-identity). Dans le code, un document s'appelle `Mail` et son type `RequestType`.
+Service des documents de DocGix : courrier, contrat, facture ou toute autre pièce. Lecture du document numérisé, enregistrement au guichet, reçu, suivi de l'original papier, registre, transmission à un service ou à une personne, circuit et parcours, signature électronique, notifications. Java 21 et Spring Boot, mêmes choix que [docgix-ms-identity](https://github.com/jservicesconseils/docgix-ms-identity). Dans le code, un document s'appelle `Mail` et son type `RequestType`.
 
-Tickets : DFD-56 (guichet), DFD-57 (numérisation), DFD-58 (reçu), DFD-59 (registre).
+Tickets : DFD-56 (guichet), DFD-57 (numérisation), DFD-58 (reçu), DFD-59 (registre), DFD-96 (signature).
 
 ## Lancer en local
 
@@ -12,7 +12,7 @@ Il faut Java 21, Maven, et Tesseract pour lire les photos (`brew install tessera
 mvn spring-boot:run   # port 8082
 ```
 
-La base et les copies numérisées sont gardées dans `dev/data` : supprimer ce dossier pour repartir de zéro. Tests : `mvn verify`.
+La base et les copies numérisées sont gardées dans `dev/data` : supprimer ce dossier pour repartir de zéro. Aucun courriel ne part en local : le code pour signer est écrit dans la console. Tests : `mvn verify`.
 
 ## Qui a le droit
 
@@ -38,6 +38,9 @@ Un document est toujours cherché avec l'organisation de l'appelant.
 - **Étape de travail** (`mails.step_id`) : qui a le document le place dans l'une de ces étapes (`PUT /mails/{id}/step`). Elle dit où en est le travail, sans changer le circuit ni l'échéance, et se vide quand le document part ailleurs ou est traité. Supprimer une étape laisse ses documents à traiter.
 - **Rappel** : à partir du jour ouvrable qui précède l'échéance, `GET /notifications` ajoute le document dans `dueSoon`.
 - **Statut** : calculé, jamais enregistré. Sans type ou sans service, le document est « à classer » ; ensuite « à transmettre », puis dans un service, puis « traité ».
+- **Signature** : une étape du circuit, ou une transmission libre, peut demander une signature (`signature`). Le document ne peut alors avancer que signé ou refusé, par la personne qui l'a : le droit de gérer tout le registre ne suffit pas. Elle lit une version précise, reçoit un code par courriel (10 minutes, 5 essais), puis trace ou écrit sa signature. Une page est ajoutée au PDF (signataire, date, identité confirmée, empreinte SHA-256 de la version lue), et ce PDF devient une nouvelle version ; la version lue est conservée. Aucun prestataire extérieur.
+- **Refus de signer** : avec un motif. Le document revient au guichet, puis reprend à l'étape refusée.
+- **Copie remplacée avant la fin** : les signatures déjà faites sont annulées (`voided_at`) et le circuit repart de la première. Une fois le document signé et traité, sa copie ne se remplace plus.
 - **Reçu** : seule l'empreinte du code secret est gardée. Imprimer un nouveau reçu crée donc un nouveau code, et l'ancien ne vaut plus rien. Le code QR mène au portail, sans la référence ni le code.
 - **Copie numérisée** : un PDF, ou des photos JPEG assemblées en PDF. Remplacer une copie garde les précédentes.
 - **Historique** (`mail_events`) : qui, quoi, quand, pourquoi. `is_public` marque les jalons que le portail de suivi pourra montrer, sans la note ni le nom de l'agent.
@@ -46,14 +49,15 @@ Les services de l'organisation et leurs agents sont ici parce que le guichet en 
 
 ## Production
 
-Profil Spring `prod`, PostgreSQL (schéma `core`, migrations Flyway). Variables obligatoires : `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `CORS_ALLOWED_ORIGINS`, `COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `IDENTITY_URL` (avec `/api/v1`), `TRACKING_URL` (adresse du portail de suivi, imprimée sur le reçu), `SCANS_BUCKET`, `SCANS_BUCKET_REGION`.
+Profil Spring `prod`, PostgreSQL (schéma `core`, migrations Flyway). Variables obligatoires : `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `CORS_ALLOWED_ORIGINS`, `COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `IDENTITY_URL` (avec `/api/v1`), `TRACKING_URL` (adresse du portail de suivi, imprimée sur le reçu), `SCANS_BUCKET`, `SCANS_BUCKET_REGION`, `EMAIL_FROM` (expéditeur, vérifié dans Amazon SES), `EMAIL_REGION`.
 
-Le bucket S3 doit être privé. Le rôle AWS du service doit autoriser `s3:PutObject`, `s3:GetObject` et `s3:DeleteObject` sur ce bucket seulement.
+Le bucket S3 doit être privé. Le rôle AWS du service doit autoriser `s3:PutObject`, `s3:GetObject` et `s3:DeleteObject` sur ce bucket seulement, et `ses:SendEmail` pour l'expéditeur.
 
 ## Pas encore fait
 
 - Antivirus sur les copies (DFD-52) : seul le format est contrôlé. À faire avant d'ouvrir le service à de vrais clients.
-- Notification par courriel (DFD-77) : elle n'existe que dans l'application. Signature d'un contrat (DFD-96).
+- Notification par courriel (DFD-77) : elle n'existe que dans l'application.
+- Signature par une personne extérieure à l'organisation (déposant, cocontractant), et signature avec un certificat qualifié.
 - Écriture à la main : Tesseract la lit mal, la fiche se remplit alors à la main.
 - Reçu envoyé par courriel, portail de suivi (DFD-62, DFD-66).
 - Jours fériés et semaine de travail propres à l'organisation (DFD-23) : les délais comptent du lundi au vendredi, jours fériés compris.

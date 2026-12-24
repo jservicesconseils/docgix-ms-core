@@ -13,6 +13,7 @@ public enum Permission {
     INBOX_COMPLETE("inbox.complete"),
     INBOX_ASSIGN("inbox.assign"),
     INBOX_FORWARD("inbox.forward"),
+    INBOX_SIGN("inbox.sign"),
     FRONT_DESK_REGISTER("front-desk.register"),
     FRONT_DESK_RECEIPT("front-desk.receipt"),
     REGISTRY_READ("registry.read"),

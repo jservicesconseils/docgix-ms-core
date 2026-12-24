@@ -30,6 +30,8 @@ public record MailResponse(
         boolean late,
         boolean scanRequired,
         int scanVersion,
+        // La personne qui l'a doit le signer.
+        boolean toSign,
         // L'étape de travail ; nulle quand le document n'est dans aucune.
         Choice step
 ) {
@@ -56,6 +58,7 @@ public record MailResponse(
                 mail.getSubject(),
                 mail.getReceivedOn(), mail.getRegisteredAt(), mail.getDepositorName(), mail.getStatus(),
                 mail.getDueOn(), mail.isLate(today), mail.isScanRequired(), mail.getScanVersion(),
+                mail.isToSign(),
                 Choice.from(mail.getStep()));
     }
 
@@ -75,6 +78,7 @@ public record MailResponse(
             List<Event> events,
             List<Move> movements,
             List<Copy> scans,
+            List<Signed> signatures,
             Journey journey
     ) {
     }
@@ -102,6 +106,22 @@ public record MailResponse(
             return new Copy(scan.getVersion(), scan.getPageCount(), scan.getSizeBytes(), scan.getAt(),
                     scan.getByName());
         }
+    }
+
+    /**
+     * @param signedVersion la version lue et signée
+     * @param version       celle qui porte la signature
+     * @param voided        la copie a été remplacée ensuite
+     */
+    public record Signed(String by, String jobTitle, Instant at, int signedVersion, int version, boolean voided) {
+
+        static Signed from(Signature signature) {
+            return new Signed(signature.getSignerName(), signature.getJobTitle(), signature.getSignedAt(),
+                    signature.getSignedVersion(), signature.getVersion(), signature.isVoided());
+        }
+    }
+
+    public record CodeSent(String email, long resendInSeconds) {
     }
 
     /**

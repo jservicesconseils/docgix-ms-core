@@ -1,5 +1,6 @@
 package ca.docgix.core.receipt;
 
+import ca.docgix.core.pdf.PdfText;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.WriterException;
@@ -10,16 +11,12 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -28,8 +25,7 @@ import java.util.Map;
 
 /**
  * Le reçu remis au déposant : une page A4 en noir et blanc, lisible sur une
- * imprimante ordinaire. Noto Sans est incorporée, car elle a les lettres de
- * l'ewe et des autres langues de la région (ɖ, ɛ, ƒ, ŋ, ɔ…).
+ * imprimante ordinaire.
  */
 @Component
 public class ReceiptDocument {
@@ -46,8 +42,6 @@ public class ReceiptDocument {
     private static final int MAX_LINES = 3;
 
     private final String trackingUrl;
-    private final byte[] regular = font("NotoSans-Regular.ttf");
-    private final byte[] bold = font("NotoSans-Bold.ttf");
 
     public ReceiptDocument(@Value("${docgix.receipt.tracking-url}") String trackingUrl) {
         this.trackingUrl = trackingUrl;
@@ -60,23 +54,11 @@ public class ReceiptDocument {
             PDPage page = new PDPage(PDRectangle.A4);
             document.addPage(page);
             try (PDPageContentStream content = new PDPageContentStream(document, page)) {
-                new Page(content, load(document, regular), load(document, bold)).draw(receipt, texts);
+                new Page(content, PdfText.regular(document), PdfText.bold(document)).draw(receipt, texts);
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             document.save(out);
             return out.toByteArray();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private static PDFont load(PDDocument document, byte[] font) throws IOException {
-        return PDType0Font.load(document, new ByteArrayInputStream(font));
-    }
-
-    private static byte[] font(String name) {
-        try (InputStream in = ReceiptDocument.class.getResourceAsStream("/fonts/" + name)) {
-            return in.readAllBytes();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -197,34 +179,15 @@ public class ReceiptDocument {
             }
         }
 
-        /** Coupe entre les mots, ou dans un mot trop long. Au-delà de {@link #MAX_LINES} lignes, finit par « … ». */
-        private List<String> wrap(String raw, PDFont font, float size, float maxWidth) throws IOException {
-            String text = printable(raw, font);
-            List<String> lines = new ArrayList<>();
-            while (width(text, font, size) > maxWidth) {
-                int end = text.length();
-                while (end > 1 && width(text.substring(0, end), font, size) > maxWidth) {
-                    end = text.offsetByCodePoints(end, -1);
-                }
-                int space = text.lastIndexOf(' ', end);
-                int cut = space > 0 ? space : end;
-                lines.add(text.substring(0, cut));
-                text = text.substring(cut).trim();
-            }
-            lines.add(text);
-            if (lines.size() > MAX_LINES) {
-                lines = new ArrayList<>(lines.subList(0, MAX_LINES));
-                String last = lines.removeLast();
-                lines.add(last.substring(0, last.offsetByCodePoints(last.length(), -1)) + "…");
-            }
-            return lines;
+        private List<String> wrap(String text, PDFont font, float size, float maxWidth) throws IOException {
+            return PdfText.wrap(text, font, size, maxWidth, MAX_LINES);
         }
 
         private void write(String text, PDFont font, float size, float x, float baseline) throws IOException {
             content.beginText();
             content.setFont(font, size);
             content.newLineAtOffset(x, baseline);
-            content.showText(printable(text, font));
+            content.showText(PdfText.printable(text, font));
             content.endText();
         }
 
@@ -235,22 +198,7 @@ public class ReceiptDocument {
         }
 
         private float width(String text, PDFont font, float size) throws IOException {
-            return font.getStringWidth(text) / 1000 * size;
-        }
-
-        /** Un caractère absent de la police (un émoji, par exemple) devient « ? » : il ne doit pas empêcher le reçu. */
-        private String printable(String text, PDFont font) {
-            StringBuilder printable = new StringBuilder();
-            Normalizer.normalize(text, Normalizer.Form.NFC).codePoints().forEach(character -> {
-                String glyph = Character.toString(character);
-                try {
-                    font.encode(glyph);
-                    printable.append(glyph);
-                } catch (IOException | IllegalArgumentException e) {
-                    printable.append('?');
-                }
-            });
-            return printable.toString();
+            return PdfText.width(text, font, size);
         }
     }
 }

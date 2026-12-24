@@ -117,6 +117,51 @@ public class ApiException extends RuntimeException {
                 "Seuls un PDF sans mot de passe ou des images JPEG sont acceptés");
     }
 
+    public static ApiException signatureRequired() {
+        return new ApiException(HttpStatus.CONFLICT, "SIGNATURE_REQUIRED",
+                "Cette étape se termine par une signature ou un refus");
+    }
+
+    public static ApiException notToSign() {
+        return new ApiException(HttpStatus.CONFLICT, "NOT_TO_SIGN", "Aucune signature n'est demandée sur ce document");
+    }
+
+    public static ApiException nothingToSign() {
+        return new ApiException(HttpStatus.CONFLICT, "NOTHING_TO_SIGN", "Le document n'a pas de copie numérisée");
+    }
+
+    public static ApiException documentChanged() {
+        return new ApiException(HttpStatus.CONFLICT, "DOCUMENT_CHANGED",
+                "Le document a une nouvelle version : il faut la lire avant de signer");
+    }
+
+    public static ApiException invalidSignature() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_SIGNATURE", "Le tracé est illisible");
+    }
+
+    public static ApiException codeTooSoon() {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "CODE_TOO_SOON",
+                "Un code vient d'être envoyé : attendre avant d'en demander un autre");
+    }
+
+    public static ApiException codeExpired() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "CODE_EXPIRED",
+                "Ce code n'est plus valable : il faut en demander un autre");
+    }
+
+    public static ApiException wrongCode() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "WRONG_CODE", "Ce code n'est pas le bon");
+    }
+
+    public static ApiException emailUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_UNAVAILABLE", "Le courriel n'a pas pu partir");
+    }
+
+    public static ApiException signedDocument() {
+        return new ApiException(HttpStatus.CONFLICT, "SIGNED_DOCUMENT",
+                "Le document est signé et traité : sa copie ne se remplace plus");
+    }
+
     public static ApiException fileTooLarge() {
         return new ApiException(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "Le fichier est trop lourd");
     }

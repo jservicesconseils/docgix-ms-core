@@ -26,6 +26,7 @@ public class ScanService {
     private static final Duration DRAFT_LIFE = Duration.ofDays(1);
 
     private final MailRepository mails;
+    private final MailService journeys;
     private final ScanRepository scans;
     private final ScanDraftRepository drafts;
     private final SetupService setup;
@@ -33,9 +34,10 @@ public class ScanService {
     private final ScanStorage storage;
     private final TransactionTemplate transaction;
 
-    public ScanService(MailRepository mails, ScanRepository scans, ScanDraftRepository drafts, SetupService setup,
+    public ScanService(MailRepository mails, MailService journeys, ScanRepository scans, ScanDraftRepository drafts, SetupService setup,
                        TextReader reader, ScanStorage storage, TransactionTemplate transaction) {
         this.mails = mails;
+        this.journeys = journeys;
         this.scans = scans;
         this.drafts = drafts;
         this.setup = setup;
@@ -55,7 +57,9 @@ public class ScanService {
         try {
             transaction.executeWithoutResult(status -> {
                 Mail mail = mails.findForUpdate(mailId, agent.organizationId()).orElseThrow(ApiException::notFound);
-                scans.save(new Scan(mailId, mail.nextScanVersion(), key, file, agent, Instant.now()));
+                Instant now = Instant.now();
+                scans.save(new Scan(mailId, mail.nextScanVersion(), key, file, agent, now));
+                journeys.voidSignatures(mail, agent, now);
             });
         } catch (RuntimeException e) {
             storage.delete(key);

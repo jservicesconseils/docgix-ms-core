@@ -56,7 +56,30 @@ public final class MailRequest {
     }
 
     public record Forwarding(@NotNull UUID departmentId, UUID assigneeId, @NotNull LocalDate dueOn,
-                             @Size(max = 500) String instruction) {
+                             @Size(max = 500) String instruction,
+                             // La personne devra signer le document. Nul : non.
+                             Boolean signature) {
+
+        boolean asksForSignature() {
+            return Boolean.TRUE.equals(signature);
+        }
+    }
+
+    /** {@code version} : celle que la personne a sous les yeux, ici et dans {@link Signing}. */
+    public record SignatureCodeRequest(@NotNull Integer version) {
+    }
+
+    /** Un tracé ({@code image}, PNG en « data: ») ou un nom écrit, jamais les deux. */
+    public record Signing(@NotNull Integer version, @NotNull @Pattern(regexp = "[0-9]{6}") String code,
+                          String image, @Size(max = 120) String typedName, @AssertTrue boolean consent) {
+
+        @AssertTrue(message = "signature manquante")
+        public boolean isSignatureGiven() {
+            return (image != null) != (typedName != null && typedName.trim().length() >= 2);
+        }
+    }
+
+    public record Refusal(@NotBlank @Size(max = 500) String reason) {
     }
 
     /** {@code note} : ce qui a été fait. */

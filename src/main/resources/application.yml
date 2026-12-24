@@ -40,6 +40,10 @@ docgix:
   reading:
     command: ${TESSERACT:tesseract}
     languages: fra+eng
+  # Courriels, dont le code de signature. Sans expéditeur, ils sont écrits dans la console.
+  email:
+    from: ""
+    region: ""
   # Valeurs par défaut : le Cognito simulé de docgix-ms-identity.
   cognito:
     region: ${COGNITO_REGION:ca-central-1}

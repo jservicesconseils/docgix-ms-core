@@ -42,10 +42,15 @@ public class RouteStep {
     @Column(nullable = false, updatable = false)
     private int days;
 
+    /** L'étape ne se termine qu'en signant le document. */
+    @Column(nullable = false, updatable = false)
+    private boolean signature;
+
     protected RouteStep() {
     }
 
-    RouteStep(RequestType type, int position, String action, Department department, Colleague assignee, int days) {
+    RouteStep(RequestType type, int position, String action, Department department, Colleague assignee, int days,
+              boolean signature) {
         this.id = UUID.randomUUID();
         this.requestTypeId = type.getId();
         this.position = position;
@@ -54,6 +59,7 @@ public class RouteStep {
         this.assigneeId = assignee == null ? null : assignee.id();
         this.assigneeName = assignee == null ? null : assignee.fullName();
         this.days = days;
+        this.signature = signature;
     }
 
     public UUID getRequestTypeId() {
@@ -82,5 +88,9 @@ public class RouteStep {
 
     public int getDays() {
         return days;
+    }
+
+    public boolean isSignature() {
+        return signature;
     }
 }

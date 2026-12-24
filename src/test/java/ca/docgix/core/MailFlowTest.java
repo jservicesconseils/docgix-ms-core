@@ -5,10 +5,13 @@ import ca.docgix.core.caller.IdentityAccount;
 import ca.docgix.core.caller.IdentityClient;
 import ca.docgix.core.common.ApiException;
 import ca.docgix.core.common.WorkDays;
+import ca.docgix.core.email.Mailer;
 import ca.docgix.core.mail.Mail;
 import ca.docgix.core.mail.MailRepository;
+import ca.docgix.core.mail.MailStatus;
 import ca.docgix.core.reading.LetterParserTest;
 import ca.docgix.core.receipt.ReceiptCode;
+import ca.docgix.core.scan.ScannedFile;
 import ca.docgix.core.scan.ScannedFileTest;
 import com.jayway.jsonpath.JsonPath;
 import org.apache.pdfbox.Loader;
@@ -16,6 +19,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -28,10 +32,14 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +56,12 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -72,6 +86,8 @@ class MailFlowTest {
     private MailRepository mails;
     @MockitoBean
     private IdentityClient identity;
+    @MockitoBean
+    private Mailer mailer;
 
     private final Map<String, UUID> accounts = new HashMap<>();
     private final Map<UUID, List<Colleague>> colleagues = new HashMap<>();
@@ -193,8 +209,8 @@ class MailFlowTest {
     void refusalFromTheAccountService_isPassedOn() throws Exception {
         when(identity.account("agent")).thenThrow(ApiException.identityUnavailable());
         call("agent", get("/api/v1/mails")).andExpect(status().isServiceUnavailable());
-        when(identity.account("admin")).thenReturn(new IdentityAccount(UUID.randomUUID(), rights("ORGANIZATION_ADMIN"), "A",
-                false, true, new IdentityAccount.Organization(organization, "Mairie", "TG", "fr", "Africa/Lome")));
+        when(identity.account("admin")).thenReturn(new IdentityAccount(UUID.randomUUID(), rights("ORGANIZATION_ADMIN"), "a@novikope.tg",
+                "A", null, false, true, new IdentityAccount.Organization(organization, "Mairie", "TG", "fr", "Africa/Lome")));
         call("admin", get("/api/v1/mails")).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("MFA_REQUIRED"));
     }
@@ -697,11 +713,201 @@ class MailFlowTest {
                 .andExpect(status().isUnprocessableContent());
     }
 
+    // --- Signature électronique (DFD-96)
+
+    @Test
+    void documentIsSignedInTurn_andTheOriginalIsKept() throws Exception {
+        String id = toSign("yao", "afi");
+        byte[] original = ScannedFileTest.pdf(1, null);
+        call("yao", get("/api/v1/mails/inbox")).andExpect(jsonPath("$.mails[0].toSign").value(true));
+        call("yao", post("/api/v1/mails/{id}/signature-code", id), "{\"version\":0}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NOTHING_TO_SIGN"));
+        scan(id, "agent", original).andExpect(status().isCreated());
+
+        // Ni sans signer, ni par quelqu'un d'autre, même avec tous les droits.
+        call("yao", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SIGNATURE_REQUIRED"));
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isConflict());
+        for (String other : List.of("afi", "admin", "stranger")) {
+            call(other, post("/api/v1/mails/{id}/signature-code", id), "{\"version\":1}").andExpect(status().isNotFound());
+            call(other, post("/api/v1/mails/{id}/signatures", id), signing(1, "123456")).andExpect(status().isNotFound());
+        }
+        call("yao", post("/api/v1/mails/{id}/signatures", id), signing(1, "123456"))
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("CODE_EXPIRED"));
+
+        String code = code("yao", id, 1);
+        call("yao", post("/api/v1/mails/{id}/signature-code", id), "{\"version\":1}")
+                .andExpect(status().isTooManyRequests());
+        call("yao", post("/api/v1/mails/{id}/signatures", id), signing(1, code).replace("true", "false"))
+                .andExpect(status().isBadRequest());
+        call("yao", post("/api/v1/mails/{id}/signatures", id), signing(1, code)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.mail.status").value("FORWARDED"))
+                .andExpect(jsonPath("$.mail.assignee.name").value("afi"))
+                .andExpect(jsonPath("$.mail.scanVersion").value(2))
+                .andExpect(jsonPath("$.scans[0].pageCount").value(2))
+                .andExpect(jsonPath("$.signatures[0].by").value("yao"))
+                .andExpect(jsonPath("$.signatures[0].signedVersion").value(1))
+                .andExpect(jsonPath("$.journey.steps[1].signature").value(true));
+        call("yao", post("/api/v1/mails/{id}/signatures", id), signing(1, code)).andExpect(status().isNotFound());
+
+        String second = code("afi", id, 2);
+        call("afi", post("/api/v1/mails/{id}/signatures", id), signing(2, second)
+                .replace("\"typedName\":\"Nom Écrit\"", "\"image\":\"" + drawing() + "\"")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.mail.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.events[0].kind").value("COMPLETED"))
+                .andExpect(jsonPath("$.events[1].kind").value("SIGNED"));
+
+        assertThat(copy(id, 1)).isEqualTo(original);
+        try (PDDocument signed = Loader.loadPDF(copy(id, 3))) {
+            assertThat(signed.getNumberOfPages()).isEqualTo(3);
+            assertThat(new PDFTextStripper().getText(signed)).contains("Nom Écrit", "yao@novikope.tg", "afi@novikope.tg",
+                    reference(id), ScannedFile.from(List.of(original)).sha256().substring(0, 20));
+        }
+        // Signé et traité : la copie ne se remplace plus.
+        scan(id, "agent", original).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SIGNED_DOCUMENT"));
+    }
+
+    @Test
+    void wrongCodes_areCounted_andAFailedEmailCanBeRetried() throws Exception {
+        String id = toSign("yao", "afi");
+        scan(id, "agent", ScannedFileTest.pdf(1, null));
+        doThrow(new IllegalStateException("SES")).when(mailer).send(any(), any(), any());
+        call("yao", post("/api/v1/mails/{id}/signature-code", id), "{\"version\":1}")
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("EMAIL_UNAVAILABLE"));
+        reset(mailer);
+
+        String code = code("yao", id, 1);
+        String wrong = code.equals("000000") ? "000001" : "000000";
+        call("yao", post("/api/v1/mails/{id}/signatures", id),
+                signing(1, code).replace("\"typedName\":\"Nom Écrit\"", "\"image\":\"data:image/png;base64,AAAA\""))
+                .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
+        for (int i = 0; i < 5; i++) {
+            call("yao", post("/api/v1/mails/{id}/signatures", id), signing(1, wrong))
+                    .andExpect(jsonPath("$.code").value("WRONG_CODE"));
+        }
+        // Même le bon code ne passe plus.
+        call("yao", post("/api/v1/mails/{id}/signatures", id), signing(1, code))
+                .andExpect(jsonPath("$.code").value("CODE_EXPIRED"));
+        call("yao", get("/api/v1/mails/{id}", id)).andExpect(jsonPath("$.signatures", hasSize(0)))
+                .andExpect(jsonPath("$.mail.scanVersion").value(1));
+    }
+
+    @Test
+    void refusedDocument_returnsToTheDesk_thenToTheSameSigner() throws Exception {
+        String id = toSign("yao", "afi");
+        scan(id, "agent", ScannedFileTest.pdf(1, null));
+        sign("yao", id, 1);
+        call("yao", post("/api/v1/mails/{id}/signature-refusal", id), "{\"reason\":\"Non\"}").andExpect(status().isNotFound());
+        call("afi", post("/api/v1/mails/{id}/signature-refusal", id), "{\"reason\":\" \"}").andExpect(status().isBadRequest());
+        call("afi", post("/api/v1/mails/{id}/signature-refusal", id), "{\"reason\":\"Montant à revoir\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mail.status").value("TO_FORWARD"))
+                .andExpect(jsonPath("$.mail.toSign").value(false))
+                .andExpect(jsonPath("$.journey.steps[2].note").value("Montant à revoir"))
+                .andExpect(jsonPath("$.journey.steps[3].department").isEmpty())
+                .andExpect(jsonPath("$.journey.upcoming[0].assigneeId").value(accounts.get("afi").toString()));
+        call("agent", get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].mailId").value(id));
+
+        // Transmis à nouveau sans rien changer : la première signature tient toujours.
+        call("agent", post("/api/v1/mails/{id}/forwardings", id),
+                "{\"departmentId\":\"%s\",\"assigneeId\":\"%s\",\"dueOn\":\"%s\"}".formatted(
+                        choice("departments", 1), accounts.get("afi"), today)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mail.toSign").value(true)).andExpect(jsonPath("$.journey.upcoming", hasSize(0)))
+                .andExpect(jsonPath("$.signatures[0].voided").value(false));
+        sign("afi", id, 2);
+        assertThat(stored(id).getStatus()).isEqualTo(MailStatus.COMPLETED);
+    }
+
+    @Test
+    void replacedCopy_voidsTheSignatures_andStartsAgainWithTheFirstSigner() throws Exception {
+        String id = toSign("yao", "afi");
+        scan(id, "agent", ScannedFileTest.pdf(1, null));
+        sign("yao", id, 1);
+        String code = code("afi", id, 2);
+        scan(id, "agent", ScannedFileTest.pdf(2, null)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.signatures[0].voided").value(true))
+                .andExpect(jsonPath("$.mail.assignee.name").value("yao"))
+                .andExpect(jsonPath("$.mail.toSign").value(true))
+                .andExpect(jsonPath("$.journey.upcoming", hasSize(1)));
+        call("afi", post("/api/v1/mails/{id}/signatures", id), signing(2, code)).andExpect(status().isNotFound());
+        call("yao", post("/api/v1/mails/{id}/signature-code", id), "{\"version\":2}").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_CHANGED"));
+        sign("yao", id, 3);
+        sign("afi", id, 4);
+        assertThat(stored(id).getStatus()).isEqualTo(MailStatus.COMPLETED);
+    }
+
+    /** Sans circuit, la signature se demande en transmettant. */
+    @Test
+    void signatureCanBeAskedOutsideARoute_andNeedsTheRight() throws Exception {
+        String first = choice("departments", 0);
+        member("yao", "REQUESTER", organization);
+        member("clerk", "inbox.complete", organization);
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", first),
+                json(accounts.get("yao"), accounts.get("clerk")));
+        String id = register(mail());
+        scan(id, "agent", ScannedFileTest.pdf(1, null));
+        call("agent", post("/api/v1/mails/{id}/forwardings", id),
+                "{\"departmentId\":\"%s\",\"dueOn\":\"%s\",\"signature\":true}".formatted(first, today))
+                .andExpect(jsonPath("$.mail.toSign").value(true));
+        call("clerk", post("/api/v1/mails/{id}/signature-code", id), "{\"version\":1}").andExpect(status().isForbidden());
+        // Pris par un collègue : la demande le suit.
+        call("yao", put("/api/v1/mails/{id}/assignee", id), "{\"accountId\":\"%s\"}".formatted(accounts.get("yao")))
+                .andExpect(jsonPath("$.journey.steps[2].signature").value(true));
+        sign("yao", id, 1);
+        assertThat(stored(id).getStatus()).isEqualTo(MailStatus.COMPLETED);
+    }
+
+    /** Un document dont le circuit demande une signature à chacune de ces deux personnes. */
+    private String toSign(String firstSigner, String secondSigner) throws Exception {
+        String first = choice("departments", 0);
+        String second = choice("departments", 1);
+        member(firstSigner, "REQUESTER", organization);
+        member(secondSigner, "REQUESTER", organization);
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", first), json(accounts.get(firstSigner)));
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", second), json(accounts.get(secondSigner)));
+        route(choice("requestTypes", 0), step("Signer", first, firstSigner, 2).replace("}", ",\"signature\":true}"),
+                step("Contresigner", second, secondSigner, 2).replace("}", ",\"signature\":true}"))
+                .andExpect(jsonPath("$.steps[0].signature").value(true));
+        return register(mail().replace("\"forward\":false", "\"forward\":true"));
+    }
+
+    private void sign(String token, String id, int version) throws Exception {
+        call(token, post("/api/v1/mails/{id}/signatures", id), signing(version, code(token, id, version)))
+                .andExpect(status().isCreated());
+    }
+
+    private String code(String token, String id, int version) throws Exception {
+        call(token, post("/api/v1/mails/{id}/signature-code", id), "{\"version\":%d}".formatted(version))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(token + "@novikope.tg"));
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        verify(mailer, atLeastOnce()).send(eq(token + "@novikope.tg"), any(), text.capture());
+        Matcher code = Pattern.compile(": (\\d{6})\\b").matcher(text.getValue());
+        assertThat(code.find()).isTrue();
+        return code.group(1);
+    }
+
+    private static String signing(int version, String code) {
+        return "{\"version\":%d,\"code\":\"%s\",\"typedName\":\"Nom Écrit\",\"consent\":true}".formatted(version, code);
+    }
+
+    private static String drawing() throws Exception {
+        BufferedImage image = new BufferedImage(300, 100, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+    }
+
+    private byte[] copy(String id, int version) throws Exception {
+        return call("agent", get("/api/v1/mails/{id}/scans/{version}", id, version)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+    }
+
     // ---
 
     private void member(String token, String role, UUID organizationId) {
         UUID id = accounts.computeIfAbsent(token, name -> UUID.randomUUID());
-        when(identity.account(token)).thenReturn(new IdentityAccount(id, rights(role), token, false, false,
+        when(identity.account(token)).thenReturn(new IdentityAccount(id, rights(role), token + "@novikope.tg",
+                token, "Agent", false, false,
                 new IdentityAccount.Organization(organizationId, "Mairie de Novikopé", "TG", "fr", "Africa/Lome")));
         colleagues.computeIfAbsent(organizationId, any -> new ArrayList<>())
                 .add(new Colleague(id, token, "Agent", "ACTIVE"));
@@ -710,7 +916,7 @@ class MailFlowTest {
 
     /** Les droits des groupes de départ (DefaultGroups.java, docgix-ms-identity) ; un autre nom est un droit seul. */
     private static Set<String> rights(String group) {
-        Set<String> inbox = Set.of("inbox.complete", "inbox.assign", "inbox.forward");
+        Set<String> inbox = Set.of("inbox.complete", "inbox.assign", "inbox.forward", "inbox.sign");
         Set<String> desk = Set.of("front-desk.register", "front-desk.receipt", "registry.read", "registry.classify",
                 "registry.forward", "registry.move", "scan.add");
         return switch (group) {

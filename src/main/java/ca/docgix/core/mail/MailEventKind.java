@@ -10,6 +10,11 @@ public enum MailEventKind {
     STEP_DONE(false),
     /** Changé d'étape de travail, chez la même personne. */
     PLACED(false),
+    SIGNED(false),
+    /** Refusé, avec un motif : le document revient au guichet. */
+    SIGNATURE_REFUSED(false),
+    /** La copie a été remplacée : ce qui avait été signé ne vaut plus. */
+    SIGNATURES_VOIDED(false),
     COMPLETED(true),
     RECEIPT_ISSUED(false),
     SCAN_WAIVED(false),
