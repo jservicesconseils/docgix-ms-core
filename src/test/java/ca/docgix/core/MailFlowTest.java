@@ -805,7 +805,8 @@ class MailFlowTest {
                 .andExpect(jsonPath("$.journey.steps[2].note").value("Montant à revoir"))
                 .andExpect(jsonPath("$.journey.steps[3].department").isEmpty())
                 .andExpect(jsonPath("$.journey.upcoming[0].assigneeId").value(accounts.get("afi").toString()));
-        call("agent", get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].mailId").value(id));
+        call("agent", get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].mailId").value(id))
+                .andExpect(jsonPath("$.items[0].returned").value(true));
 
         // Transmis à nouveau sans rien changer : la première signature tient toujours.
         call("agent", post("/api/v1/mails/{id}/forwardings", id),
@@ -853,6 +854,10 @@ class MailFlowTest {
         // Pris par un collègue : la demande le suit.
         call("yao", put("/api/v1/mails/{id}/assignee", id), "{\"accountId\":\"%s\"}".formatted(accounts.get("yao")))
                 .andExpect(jsonPath("$.journey.steps[2].signature").value(true));
+        // Le passer à quelqu'un d'autre ne dispense pas de signer.
+        call("yao", post("/api/v1/mails/{id}/forwardings", id),
+                "{\"departmentId\":\"%s\",\"dueOn\":\"%s\"}".formatted(first, today))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SIGNATURE_REQUIRED"));
         sign("yao", id, 1);
         assertThat(stored(id).getStatus()).isEqualTo(MailStatus.COMPLETED);
     }
