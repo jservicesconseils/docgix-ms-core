@@ -46,11 +46,15 @@ public class RouteStep {
     @Column(nullable = false, updatable = false)
     private boolean signature;
 
+    /** Le demandeur voit que son document est arrivé à cette étape. */
+    @Column(nullable = false, updatable = false)
+    private boolean visibleToDepositor;
+
     protected RouteStep() {
     }
 
     RouteStep(RequestType type, int position, String action, Department department, Colleague assignee, int days,
-              boolean signature) {
+              boolean signature, boolean visibleToDepositor) {
         this.id = UUID.randomUUID();
         this.requestTypeId = type.getId();
         this.position = position;
@@ -60,6 +64,7 @@ public class RouteStep {
         this.assigneeName = assignee == null ? null : assignee.fullName();
         this.days = days;
         this.signature = signature;
+        this.visibleToDepositor = visibleToDepositor;
     }
 
     public UUID getRequestTypeId() {
@@ -92,5 +97,9 @@ public class RouteStep {
 
     public boolean isSignature() {
         return signature;
+    }
+
+    public boolean isVisibleToDepositor() {
+        return visibleToDepositor;
     }
 }

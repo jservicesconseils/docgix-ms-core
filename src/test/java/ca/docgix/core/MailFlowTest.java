@@ -370,6 +370,119 @@ class MailFlowTest {
                 .andExpect(jsonPath("$[0].id").isNotEmpty());
     }
 
+    // --- Suivre un dossier déposé ailleurs
+
+    @Test
+    void depositor_followsOnlyTheStepsChosenByTheReceiver() throws Exception {
+        UUID transit = UUID.randomUUID();
+        member("kossi", "deposits.read", transit);
+        member("ama", "inbox.complete", transit);
+        when(identity.organization("agent", transit)).thenReturn(
+                new IdentityClient.OrganizationMatch(transit, "Transit Atlantique", "Lomé", "TG", true));
+        String first = choice("departments", 0);
+        String second = choice("departments", 1);
+        member("yao", "REQUESTER", organization);
+        call("admin", put("/api/v1/mailroom/departments/{id}/members", first), json(accounts.get("yao")));
+        String type = choice("requestTypes", 0);
+        route(type, visible(step("Étudier", first, null, 2)), step("Avis confidentiel", second, null, 2),
+                visible(step("Décider", first, null, 1)))
+                .andExpect(jsonPath("$.steps[0].visibleToDepositor").value(true))
+                .andExpect(jsonPath("$.steps[1].visibleToDepositor").value(false));
+        String organizationField = "\"depositorOrganizationId\":\"" + transit + "\"";
+
+        String waiting = register(from(organizationField));
+        String id = register(from(organizationField).replace("\"forward\":false", "\"forward\":true"));
+        register(mail());
+
+        call("ama", get("/api/v1/deposits")).andExpect(status().isForbidden());
+        call("agent", get("/api/v1/deposits")).andExpect(status().isForbidden());
+        member("watcher", "deposits.read", organization);
+        call("watcher", get("/api/v1/deposits")).andExpect(jsonPath("$", hasSize(0)));
+        // Suivre n'ouvre pas la fiche interne.
+        call("kossi", get("/api/v1/mails/{id}", id)).andExpect(status().isNotFound());
+
+        call("kossi", get("/api/v1/deposits")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[1].id").value(waiting)).andExpect(jsonPath("$[1].status").value("RECEIVED"))
+                .andExpect(jsonPath("$[1].steps", hasSize(0)))
+                .andExpect(jsonPath("$[0].holder.id").value(organization.toString()))
+                .andExpect(jsonPath("$[0].holder.name").value("Mairie de Novikopé"))
+                .andExpect(jsonPath("$[0].reference").value(reference(id)))
+                .andExpect(jsonPath("$[0].status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$[0].expectedOn").value(inDays(5)))
+                .andExpect(jsonPath("$[0].steps", hasSize(2)))
+                .andExpect(jsonPath("$[0].steps[0].state").value("CURRENT"))
+                .andExpect(jsonPath("$[0].steps[0].from").isNotEmpty())
+                .andExpect(jsonPath("$[0].steps[1].state").value("UPCOMING"));
+
+        // Pris par quelqu'un du service : toujours la même étape pour le demandeur.
+        call("yao", put("/api/v1/mails/{id}/assignee", id), "{\"accountId\":\"%s\"}".formatted(accounts.get("yao")))
+                .andExpect(status().isOk());
+        call("yao", put("/api/v1/mails/{id}/completion", id), "{\"note\":\"Note interne\"}").andExpect(status().isOk());
+        String seen = call("kossi", get("/api/v1/deposits")).andExpect(jsonPath("$[0].steps", hasSize(2)))
+                .andExpect(jsonPath("$[0].status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$[0].steps[0].state").value("DONE"))
+                .andExpect(jsonPath("$[0].steps[0].to").isNotEmpty())
+                .andExpect(jsonPath("$[0].steps[1].state").value("UPCOMING"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(seen).doesNotContain("Avis confidentiel", "Note interne", "yao", name("departments", 1));
+        call("agent", get("/api/v1/mails/{id}", id)).andExpect(jsonPath("$.journey.steps[1].visible").value(true))
+                .andExpect(jsonPath("$.journey.steps[3].visible").value(false))
+                .andExpect(jsonPath("$.journey.upcoming[0].visible").value(true));
+
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isOk());
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isOk());
+        call("kossi", get("/api/v1/deposits")).andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].completedAt").isNotEmpty())
+                .andExpect(jsonPath("$[0].expectedOn").isEmpty())
+                .andExpect(jsonPath("$[0].steps[1].state").value("DONE"));
+
+        call("agent", put("/api/v1/mails/{id}/duplicate", waiting),
+                "{\"originalReference\":\"%s\",\"reason\":\"Déjà reçu\"}".formatted(reference(id)))
+                .andExpect(status().isOk());
+        call("kossi", get("/api/v1/deposits")).andExpect(jsonPath("$[1].status").value("DUPLICATE"));
+    }
+
+    /** Un détour ne se voit pas, et l'étape à refaire redevient à venir. */
+    @Test
+    void detour_isHiddenFromTheDepositor() throws Exception {
+        UUID transit = UUID.randomUUID();
+        member("kossi", "deposits.read", transit);
+        when(identity.organization("agent", transit)).thenReturn(
+                new IdentityClient.OrganizationMatch(transit, "Transit Atlantique", "Lomé", "TG", true));
+        route(choice("requestTypes", 0), visible(step("Étudier", choice("departments", 0), null, 2)));
+        String id = register(from("\"depositorOrganizationId\":\"" + transit + "\"")
+                .replace("\"forward\":false", "\"forward\":true"));
+        call("agent", post("/api/v1/mails/{id}/forwardings", id), """
+                {"departmentId":"%s","dueOn":"%s","instruction":"Avis"}""".formatted(choice("departments", 1), today))
+                .andExpect(status().isOk());
+        call("kossi", get("/api/v1/deposits")).andExpect(jsonPath("$[0].status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$[0].steps", hasSize(1)))
+                .andExpect(jsonPath("$[0].steps[0].state").value("UPCOMING"));
+        call("agent", put("/api/v1/mails/{id}/completion", id), "{}").andExpect(status().isOk());
+        call("kossi", get("/api/v1/deposits")).andExpect(jsonPath("$[0].steps[0].state").value("CURRENT"));
+    }
+
+    @Test
+    void invitedOrganization_findsItsOldDeposits_onlyWithTheInvitedAddress() throws Exception {
+        String id = register(from("\"depositorOrganization\":\"ONG Eau & Vie\""));
+        register(from("\"depositorOrganization\":\"Autre ONG\""));
+        call("agent", post("/api/v1/mails/{id}/depositor-invitation", id), "{\"email\":\"Chef@novikope.tg\"}")
+                .andExpect(status().isOk());
+
+        member("usurper", "deposits.read", UUID.randomUUID());
+        call("usurper", get("/api/v1/deposits")).andExpect(jsonPath("$", hasSize(0)));
+        UUID ngo = UUID.randomUUID();
+        member("chef", "deposits.read", ngo);
+        member("collegue", "deposits.read", ngo);
+        call("chef", get("/api/v1/deposits")).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(id));
+        call("collegue", get("/api/v1/deposits")).andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    private static String visible(String step) {
+        return step.replace("}", ",\"visibleToDepositor\":true}");
+    }
+
     private String from(String organization) throws Exception {
         return mail().replace("\"noContact\"", organization + ",\"noContact\"");
     }

@@ -100,7 +100,8 @@ public class SetupService {
                     .filter(Department::isActive).orElseThrow(ApiException::inactiveChoice);
             routes.save(new RouteStep(type, position, step.action().trim(), department,
                     step.assigneeId() == null ? null
-                            : people.requireMember(caller, department.getId(), step.assigneeId()), step.days(), step.asksForSignature()));
+                            : people.requireMember(caller, department.getId(), step.assigneeId()), step.days(), step.asksForSignature(),
+                    step.isShown()));
         }
         return type;
     }

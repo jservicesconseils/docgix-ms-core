@@ -44,6 +44,10 @@ public class Stay {
     @Column(nullable = false, updatable = false)
     private boolean planned;
 
+    /** L'étape du circuit ; nulle hors du circuit. */
+    @Column(updatable = false)
+    private Integer routePosition;
+
     /** Une signature est demandée à cette étape. */
     @Column(nullable = false, updatable = false)
     private boolean signature;
@@ -84,6 +88,7 @@ public class Stay {
         this.assignee = atTheDesk ? null : mail.getAssigneeName();
         this.action = action;
         this.planned = planned;
+        this.routePosition = planned ? mail.getRoutePosition() : null;
         this.signature = mail.isToSign();
         this.instruction = instruction;
         this.dueOn = mail.getDueOn();
@@ -104,6 +109,14 @@ public class Stay {
         this.endedBy = null;
         this.endedByName = null;
         this.note = null;
+    }
+
+    public UUID getMailId() {
+        return mailId;
+    }
+
+    public Integer getRoutePosition() {
+        return routePosition;
     }
 
     public int getPosition() {

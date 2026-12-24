@@ -23,6 +23,10 @@ public class Mailroom implements Persistable<UUID> {
     @Id
     private UUID organizationId;
 
+    /** Le nom que voient les autres organisations dans leurs dépôts. */
+    @Column(nullable = false)
+    private String organizationName;
+
     @Column(nullable = false, updatable = false)
     private String referencePrefix;
 
@@ -41,8 +45,9 @@ public class Mailroom implements Persistable<UUID> {
     protected Mailroom() {
     }
 
-    Mailroom(UUID organizationId, String referencePrefix, Instant createdAt) {
+    Mailroom(UUID organizationId, String organizationName, String referencePrefix, Instant createdAt) {
         this.organizationId = organizationId;
+        this.organizationName = organizationName;
         this.referencePrefix = referencePrefix;
         this.createdAt = createdAt;
         this.fresh = true;
@@ -67,6 +72,15 @@ public class Mailroom implements Persistable<UUID> {
     @Override
     public boolean isNew() {
         return fresh;
+    }
+
+    /** Les comptes sont dans docgix-ms-identity : la copie du nom se met à jour à chaque enregistrement. */
+    public void rename(String organizationName) {
+        this.organizationName = organizationName;
+    }
+
+    public String getOrganizationName() {
+        return organizationName;
     }
 
     public String getReferencePrefix() {
