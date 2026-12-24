@@ -71,6 +71,21 @@ class IdentityClientTest {
     }
 
     @Test
+    void searchQuery_isEncoded() {
+        List<String> queries = new ArrayList<>();
+        server.createContext("/api/v1/organizations", exchange -> {
+            queries.add(exchange.getRequestURI().toString());
+            byte[] bytes = "[]".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        client.searchOrganizations("jeton", "a&b=é {x}");
+        assertThat(queries).containsExactly("/api/v1/organizations?query=a%26b%3D%C3%A9%20%7Bx%7D");
+    }
+
+    @Test
     void anythingElse_isAnOutage() {
         status = 500;
         body = "<html>panne</html>";

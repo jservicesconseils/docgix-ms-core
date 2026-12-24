@@ -17,6 +17,7 @@ docgix:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
   identity:
     url: ${IDENTITY_URL}
+  app-url: ${APP_URL}
   receipt:
     tracking-url: ${TRACKING_URL}
   storage:

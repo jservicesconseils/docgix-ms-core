@@ -46,6 +46,14 @@ public interface MailRepository extends JpaRepository<Mail, UUID> {
             order by m.registeredAt desc""")
     List<Mail> handledBy(UUID organizationId, UUID accountId, Limit limit);
 
+    /** Les organisations déposantes saisies à la main, faute d'être inscrites sur DocGix. */
+    @Query("""
+            select distinct m.depositorOrganization from Mail m
+            where m.organizationId = :organizationId and m.depositorOrganization is not null
+              and m.depositorOrganizationId is null
+            order by m.depositorOrganization""")
+    List<String> typedDepositorOrganizations(UUID organizationId);
+
     boolean existsByDuplicateOfId(UUID id);
 
     /** Le service qui reçoit d'habitude ce type de demande vient en premier. */

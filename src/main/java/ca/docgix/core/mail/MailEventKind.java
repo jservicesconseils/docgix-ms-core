@@ -17,6 +17,8 @@ public enum MailEventKind {
     SIGNATURES_VOIDED(false),
     COMPLETED(true),
     RECEIPT_ISSUED(false),
+    /** L'organisation du déposant a été invitée à s'inscrire. */
+    ORGANIZATION_INVITED(false),
     SCAN_WAIVED(false),
     SCAN_REQUESTED(false),
     DUPLICATE_LINKED(false),

@@ -3,6 +3,7 @@ package ca.docgix.core.mail;
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.Colleague;
 import ca.docgix.core.common.WorkDays;
+import ca.docgix.core.depositor.Depositor;
 import ca.docgix.core.setup.Department;
 import ca.docgix.core.setup.InboxCard;
 import ca.docgix.core.setup.ListItem;
@@ -19,6 +20,7 @@ import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Un courrier enregistré. Sa référence ne change jamais, même s'il change de service. */
@@ -69,6 +71,17 @@ public class Mail {
 
     @Column(nullable = false)
     private String depositorName;
+
+    /** L'organisation pour laquelle il dépose, avec son nom de ce jour-là ; nulle pour un particulier. */
+    @Column(updatable = false)
+    private String depositorOrganization;
+
+    /** Nul si elle n'est pas inscrite sur DocGix. */
+    @Column(updatable = false)
+    private UUID depositorOrganizationId;
+
+    @Column(updatable = false)
+    private UUID depositorAccountId;
 
     private String depositorPhone;
 
@@ -133,7 +146,7 @@ public class Mail {
     }
 
     Mail(String reference, RequestType requestType, Department department, ListItem channel, ListItem originals,
-         MailRequest.Registration details, Caller agent, Instant now) {
+         MailRequest.Registration details, Depositor depositor, Caller agent, Instant now) {
         this.id = details.id();
         this.organizationId = agent.organizationId();
         this.reference = reference;
@@ -146,7 +159,10 @@ public class Mail {
         this.registeredAt = now;
         this.registeredBy = agent.accountId();
         this.registeredByName = agent.fullName();
-        this.depositorName = details.depositorName().trim();
+        this.depositorName = depositor.name();
+        this.depositorOrganization = depositor.organization();
+        this.depositorOrganizationId = depositor.organizationId();
+        this.depositorAccountId = depositor.accountId();
         this.depositorPhone = details.depositorPhone();
         this.depositorEmail = details.depositorEmail();
         this.itemCount = details.itemCount();
@@ -297,6 +313,19 @@ public class Mail {
 
     public String getDepositorName() {
         return depositorName;
+    }
+
+    public String getDepositorOrganization() {
+        return depositorOrganization;
+    }
+
+    /** Celle du déposant, si elle n'est pas encore sur DocGix. */
+    Optional<String> organizationToInvite() {
+        return Optional.ofNullable(depositorOrganizationId == null ? depositorOrganization : null);
+    }
+
+    public UUID getDepositorOrganizationId() {
+        return depositorOrganizationId;
     }
 
     public String getDepositorPhone() {

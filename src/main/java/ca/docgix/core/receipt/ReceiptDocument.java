@@ -30,8 +30,9 @@ import java.util.Map;
 @Component
 public class ReceiptDocument {
 
-    /** {@code requestType} est nul tant que le courrier n'est pas classé. */
-    public record Content(String organization, String reference, String code, String depositor, LocalDate receivedOn,
+    /** {@code depositorOrganization} est nulle pour un particulier, {@code requestType} tant que le courrier n'est pas classé. */
+    public record Content(String organization, String reference, String code, String depositor,
+                          String depositorOrganization, LocalDate receivedOn,
                           String requestType, int itemCount) {
     }
 
@@ -104,6 +105,9 @@ public class ReceiptDocument {
 
             List<String[]> rows = new ArrayList<>();
             rows.add(new String[]{texts.depositor, receipt.depositor()});
+            if (receipt.depositorOrganization() != null) {
+                rows.add(new String[]{texts.organization, receipt.depositorOrganization()});
+            }
             rows.add(new String[]{texts.receivedOn,
                     receipt.receivedOn().format(DateTimeFormatter.ofPattern(texts.dateFormat, texts.locale))});
             if (receipt.requestType() != null) {
