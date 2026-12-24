@@ -34,6 +34,11 @@ public final class MailRequest {
             @NotBlank @Size(max = 200) String subject,
             @NotNull LocalDate receivedOn,
             @NotBlank @Size(max = 200) String depositorName,
+            // L'organisation pour laquelle la personne dépose. Inscrite : son identifiant ; sinon : son nom.
+            UUID depositorOrganizationId,
+            @Size(max = 200) String depositorOrganization,
+            // Le compte de la personne dans cette organisation, si on l'a trouvé.
+            UUID depositorAccountId,
             @Pattern(regexp = "\\+[1-9][0-9]{6,14}") String depositorPhone,
             @Email @Size(min = 1, max = 320) String depositorEmail,
             // La personne n'a ni courriel ni téléphone : dit exprès, pour ne pas confondre avec un oubli.
@@ -94,6 +99,10 @@ public final class MailRequest {
     }
 
     public record Duplicate(@NotBlank @Size(max = 20) String originalReference, @NotBlank @Size(max = 400) String reason) {
+    }
+
+    /** Le courriel de l'organisation du déposant, à inviter. */
+    public record Invitation(@NotBlank @Email @Size(max = 320) String email) {
     }
 
     public record ScanRequirement(@NotNull Boolean required) {

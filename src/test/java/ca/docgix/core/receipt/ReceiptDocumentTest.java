@@ -20,6 +20,7 @@ class ReceiptDocumentTest {
     void frenchReceipt_saysEverythingTheDepositorNeeds() throws IOException {
         assertThat(text(receipt("Afi Mensah", "Demande d’autorisation"), ReceiptLanguage.fr))
                 .contains("Mairie de Novikopé", "Reçu de dépôt", "NVK-2026-004187", "K7M4-29QX", "Afi Mensah",
+                        "Au nom de", "Transit Atlantique",
                         "mardi 22 décembre 2026", "Demande d’autorisation", "docgix.example/suivi");
     }
 
@@ -45,7 +46,7 @@ class ReceiptDocumentTest {
 
     private static ReceiptDocument.Content receipt(String depositor, String type) {
         return new ReceiptDocument.Content("Mairie de Novikopé", "NVK-2026-004187", "K7M4-29QX", depositor,
-                LocalDate.of(2026, 12, 22), type, 3);
+                "Transit Atlantique", LocalDate.of(2026, 12, 22), type, 3);
     }
 
     private String text(ReceiptDocument.Content receipt, ReceiptLanguage language) throws IOException {

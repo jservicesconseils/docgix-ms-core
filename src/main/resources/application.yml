@@ -28,6 +28,8 @@ docgix:
   # docgix-ms-identity dit qui appelle et avec quels droits.
   identity:
     url: ${IDENTITY_URL:http://localhost:8081/api/v1}
+  # L'adresse de l'interface, dans le courriel qui invite une organisation à s'inscrire.
+  app-url: ${APP_URL:http://localhost:4200}
   # Imprimée sur le reçu et dans son code QR.
   receipt:
     tracking-url: ${TRACKING_URL:http://localhost:4200/suivi}

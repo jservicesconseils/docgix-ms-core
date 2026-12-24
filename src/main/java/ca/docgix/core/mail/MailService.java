@@ -3,6 +3,9 @@ package ca.docgix.core.mail;
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.common.ApiException;
 import ca.docgix.core.common.WorkDays;
+import ca.docgix.core.depositor.Depositor;
+import ca.docgix.core.depositor.OrganizationInvitation;
+import ca.docgix.core.depositor.OrganizationInvitationRepository;
 import ca.docgix.core.notification.NotificationService;
 import ca.docgix.core.people.PeopleService;
 import ca.docgix.core.receipt.ReceiptCode;
@@ -56,12 +59,14 @@ public class MailService {
     private final InboxCards cards;
     private final NotificationService notifications;
     private final ReceiptDocument receipts;
+    private final OrganizationInvitationRepository invitations;
 
     public MailService(MailRepository mails, MailEventRepository events, MovementRepository movements,
                        ScanRepository scans, StayRepository stays, PlannedStepRepository plans,
                        SignatureRepository signatures, SignatureCodeRepository codes, MailroomRepository mailrooms, RequestTypeRepository requestTypes,
                        DepartmentRepository departments, ScanDraftRepository drafts, SetupService setup,
-                       PeopleService people, InboxCards cards, NotificationService notifications, ReceiptDocument receipts) {
+                       PeopleService people, InboxCards cards, NotificationService notifications, ReceiptDocument receipts,
+                       OrganizationInvitationRepository invitations) {
         this.mails = mails;
         this.events = events;
         this.movements = movements;
@@ -79,6 +84,7 @@ public class MailService {
         this.cards = cards;
         this.notifications = notifications;
         this.receipts = receipts;
+        this.invitations = invitations;
     }
 
     @Transactional(readOnly = true)
@@ -336,7 +342,7 @@ public class MailService {
 
     /** {@link MailroomSetup#ensureReady} doit avoir été appelé avant. */
     @Transactional
-    public MailResponse.Details register(Caller agent, MailRequest.Registration request) {
+    public MailResponse.Details register(Caller agent, MailRequest.Registration request, Depositor depositor) {
         Mailroom mailroom = mailrooms.findForUpdate(agent.organizationId()).orElseThrow(ApiException::notFound);
         // Même formulaire envoyé deux fois (réseau coupé, double clic) : le premier enregistrement suffit.
         Optional<Mail> existing = mails.findById(request.id());
@@ -356,7 +362,7 @@ public class MailService {
                 : activeDepartment(agent, request.departmentId());
         Mail mail = mails.save(new Mail(mailroom.nextReference(agent.today().getYear()), type, department,
                 setup.activeItem(agent, MailroomList.CHANNELS, request.channelId()),
-                setup.activeItem(agent, MailroomList.ORIGINALS, request.originalsId()), request, agent, now));
+                setup.activeItem(agent, MailroomList.ORIGINALS, request.originalsId()), request, depositor, agent, now));
         record(mail, MailEventKind.RECEIVED, agent, null, now);
         startStay(mail, null, false, null, agent, now);
         recordFirstMovements(mail, request.storagePlace(), agent, now);
@@ -547,7 +553,7 @@ public class MailService {
         mail.issueReceipt(code.hash());
         record(mail, MailEventKind.RECEIPT_ISSUED, agent, null, Instant.now());
         return receipts.render(new ReceiptDocument.Content(agent.organizationName(), mail.getReference(), code.text(),
-                mail.getDepositorName(), mail.getReceivedOn(),
+                mail.getDepositorName(), mail.getDepositorOrganization(), mail.getReceivedOn(),
                 mail.getRequestType() == null ? null : mail.getRequestType().getName(), mail.getItemCount()),
                 language);
     }
@@ -558,6 +564,7 @@ public class MailService {
         UUID id = mail.getId();
         return new MailResponse.Details(MailResponse.from(mail, caller.today()), mail.getRegisteredByName(),
                 mail.getChannelName(), mail.getDepositorPhone(), mail.getDepositorEmail(),
+                invitation(mail),
                 mail.getItemCount(), mail.getOriginals(),
                 mail.getOriginalsName(),
                 mail.getDuplicateOf() == null ? null : mail.getDuplicateOf().getReference(), mail.getReceiptCount(),
@@ -567,6 +574,25 @@ public class MailService {
                 signatures.findByMailIdOrderByVersion(id).stream().map(MailResponse.Signed::from).toList(),
                 Journey.of(mail, stays.findByMailIdOrderByPosition(id), plans.findByMailIdOrderByPosition(id),
                         caller.timeZone(), caller.today()));
+    }
+
+    private MailResponse.Invitation invitation(Mail mail) {
+        return mail.organizationToInvite().flatMap(name -> invitations
+                .findFirstByOrganizationIdAndNameIgnoreCaseOrderBySentAtDesc(mail.getOrganizationId(), name)).map(MailResponse.Invitation::from).orElse(null);
+    }
+
+    /** Le nom de l'organisation déposante à inviter à s'inscrire. */
+    @Transactional(readOnly = true)
+    public String organizationToInvite(Caller agent, UUID id) {
+        return mails.findByIdAndOrganizationId(id, agent.organizationId()).orElseThrow(ApiException::notFound)
+                .organizationToInvite().orElseThrow(ApiException::notInvitable);
+    }
+
+    @Transactional
+    public MailResponse.Details invited(Caller agent, UUID id, OrganizationInvitation invitation) {
+        Mail mail = find(agent, id);
+        record(mail, MailEventKind.ORGANIZATION_INVITED, agent, invitation.getEmail(), invitation.getSentAt());
+        return details(mail, agent);
     }
 
     private void record(Mail mail, MailEventKind kind, Caller by, String note, Instant at) {

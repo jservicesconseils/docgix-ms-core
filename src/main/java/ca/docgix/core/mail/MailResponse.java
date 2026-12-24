@@ -1,5 +1,6 @@
 package ca.docgix.core.mail;
 
+import ca.docgix.core.depositor.OrganizationInvitation;
 import ca.docgix.core.people.Person;
 import ca.docgix.core.reading.Suggestion;
 import ca.docgix.core.setup.Department;
@@ -25,6 +26,8 @@ public record MailResponse(
         LocalDate receivedOn,
         Instant registeredAt,
         String depositorName,
+        // L'organisation pour laquelle il dépose ; sans id, elle n'est pas inscrite sur DocGix.
+        Choice depositorOrganization,
         MailStatus status,
         LocalDate dueOn,
         boolean late,
@@ -56,7 +59,10 @@ public record MailResponse(
                 Choice.from(mail.getRequestType()), Choice.from(mail.getDepartment()),
                 mail.getAssigneeId() == null ? null : new Choice(mail.getAssigneeId(), mail.getAssigneeName()),
                 mail.getSubject(),
-                mail.getReceivedOn(), mail.getRegisteredAt(), mail.getDepositorName(), mail.getStatus(),
+                mail.getReceivedOn(), mail.getRegisteredAt(), mail.getDepositorName(),
+                mail.getDepositorOrganization() == null ? null
+                        : new Choice(mail.getDepositorOrganizationId(), mail.getDepositorOrganization()),
+                mail.getStatus(),
                 mail.getDueOn(), mail.isLate(today), mail.isScanRequired(), mail.getScanVersion(),
                 mail.isToSign(),
                 Choice.from(mail.getStep()));
@@ -70,6 +76,8 @@ public record MailResponse(
             String channelName,
             String depositorPhone,
             String depositorEmail,
+            // La dernière envoyée à son organisation, si elle n'était pas inscrite.
+            Invitation depositorInvitation,
             int itemCount,
             Originals originals,
             String originalsName,
@@ -81,6 +89,13 @@ public record MailResponse(
             List<Signed> signatures,
             Journey journey
     ) {
+    }
+
+    public record Invitation(String email, Instant sentAt) {
+
+        static Invitation from(OrganizationInvitation invitation) {
+            return new Invitation(invitation.getEmail(), invitation.getSentAt());
+        }
     }
 
     public record Event(MailEventKind kind, Instant at, String by, String requestType, String department,

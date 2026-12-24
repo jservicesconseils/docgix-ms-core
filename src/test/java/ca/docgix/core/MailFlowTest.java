@@ -268,6 +268,87 @@ class MailFlowTest {
         call("agent", put("/api/v1/mails/{id}/completion", id), "{\"note\":null}").andExpect(status().isOk());
     }
 
+    // --- Un déposant venu d'une autre organisation
+
+    @Test
+    void depositorOfARegisteredOrganization_isReadFromItsDirectory() throws Exception {
+        UUID transit = UUID.randomUUID();
+        UUID mawuli = UUID.randomUUID();
+        when(identity.searchOrganizations("agent", "tran")).thenReturn(List.of(
+                new IdentityClient.OrganizationMatch(transit, "Transit Atlantique", "Lomé", "TG", true)));
+        when(identity.organization("agent", transit)).thenReturn(
+                new IdentityClient.OrganizationMatch(transit, "Transit Atlantique", "Lomé", "TG", true));
+        when(identity.person("agent", transit, mawuli)).thenReturn(
+                new IdentityClient.PersonMatch(mawuli, "Mawuli Senou", "Gérant"));
+        String search = "/api/v1/depositors/organizations";
+        call("agent", get(search).param("query", "tran")).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(transit.toString()));
+        call("requester", get(search).param("query", "tran")).andExpect(status().isForbidden());
+        call("requester", get(search + "/{id}/people", transit).param("query", "maw")).andExpect(status().isForbidden());
+
+        // Les noms envoyés par l'interface ne comptent pas.
+        String id = register(from("\"depositorOrganizationId\":\"" + transit + "\",\"depositorOrganization\":\"Autre\","
+                + "\"depositorAccountId\":\"" + mawuli + "\""));
+        call("agent", get("/api/v1/mails/{id}", id))
+                .andExpect(jsonPath("$.mail.depositorName").value("Mawuli Senou"))
+                .andExpect(jsonPath("$.mail.depositorOrganization.name").value("Transit Atlantique"))
+                .andExpect(jsonPath("$.depositorInvitation").isEmpty());
+        call("agent", post("/api/v1/mails/{id}/depositor-invitation", id), "{\"email\":\"a@transit.test\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_INVITABLE"));
+
+        // Quelqu'un sans compte, comme un coursier : son nom est saisi.
+        String courier = register(from("\"depositorOrganizationId\":\"" + transit + "\""));
+        call("agent", get("/api/v1/mails/{id}", courier)).andExpect(jsonPath("$.mail.depositorName").value("Afi Mensah"));
+        call("agent", get("/api/v1/mails/{id}", register(mail())))
+                .andExpect(jsonPath("$.mail.depositorOrganization").isEmpty());
+    }
+
+    @Test
+    void unknownOrganization_isTyped_thenInvitedOnce() throws Exception {
+        String id = register(from("\"depositorOrganization\":\" ONG  Eau & Vie \""));
+        call("agent", get("/api/v1/mails/{id}", id))
+                .andExpect(jsonPath("$.mail.depositorOrganization.name").value("ONG Eau & Vie"))
+                .andExpect(jsonPath("$.mail.depositorOrganization.id").isEmpty());
+        String invite = "/api/v1/mails/{id}/depositor-invitation";
+        String email = "{\"email\":\"Contact@eauvie.test\"}";
+        call("requester", post(invite, id), email).andExpect(status().isForbidden());
+        call("stranger", post(invite, id), email).andExpect(status().isNotFound());
+        call("agent", post(invite, id), "{\"email\":\"eauvie\"}").andExpect(status().isBadRequest());
+
+        // Le courriel ne part pas : rien n'est noté, et on peut recommencer.
+        doThrow(new IllegalStateException("SES")).when(mailer).send(any(), any(), any());
+        call("agent", post(invite, id), email).andExpect(status().isServiceUnavailable());
+        reset(mailer);
+        call("agent", post(invite, id), email).andExpect(status().isOk())
+                .andExpect(jsonPath("$.depositorInvitation.email").value("contact@eauvie.test"))
+                .andExpect(jsonPath("$.events[0].kind").value("ORGANIZATION_INVITED"));
+        call("agent", post(invite, id), email).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALREADY_INVITED"));
+
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        verify(mailer).send(eq("contact@eauvie.test"), eq("Mairie de Novikopé invite ONG Eau & Vie à rejoindre DocGix"),
+                text.capture());
+        assertThat(text.getValue())
+                .contains("/signup/organization?organization=ONG%20Eau%20%26%20Vie&email=contact%40eauvie.test")
+                .doesNotContain(reference(id), "Afi Mensah", "Place du marché");
+
+        // Au dépôt suivant, elle est retrouvée, avec son invitation ; pas depuis un autre guichet.
+        String search = "/api/v1/depositors/organizations";
+        call("agent", get(search).param("query", "eau")).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").isEmpty()).andExpect(jsonPath("$[0].invitedAt").isNotEmpty());
+        call("stranger", get(search).param("query", "eau")).andExpect(jsonPath("$", hasSize(0)));
+
+        // Une fois inscrite, elle n'est proposée qu'une fois.
+        when(identity.searchOrganizations("agent", "eau")).thenReturn(List.of(new IdentityClient.OrganizationMatch(
+                UUID.randomUUID(), "ONG Eau & Vie", "Lomé", "TG", false)));
+        call("agent", get(search).param("query", "eau")).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").isNotEmpty());
+    }
+
+    private String from(String organization) throws Exception {
+        return mail().replace("\"noContact\"", organization + ",\"noContact\"");
+    }
+
     // --- Circuit et parcours
 
     @Test

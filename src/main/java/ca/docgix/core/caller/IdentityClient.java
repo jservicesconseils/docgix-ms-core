@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClientResponseException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Demande à docgix-ms-identity qui se cache derrière un jeton. Le jeton seul ne
@@ -25,6 +26,13 @@ public class IdentityClient {
 
     /** Le délai maximal avant qu'une désactivation ou un changement de groupe prenne effet ici. */
     private static final Duration FRESHNESS = Duration.ofSeconds(30);
+
+    /** Une autre organisation, vue du guichet (OrganizationSearchController, docgix-ms-identity). */
+    public record OrganizationMatch(UUID id, String name, String city, String countryCode, boolean verified) {
+    }
+
+    public record PersonMatch(UUID id, String fullName, String jobTitle) {
+    }
 
     private record ErrorBody(String code, String message) {
     }
@@ -50,13 +58,32 @@ public class IdentityClient {
         });
     }
 
+    public List<OrganizationMatch> searchOrganizations(String token, String query) {
+        return get("/organizations?query={query}", token, new ParameterizedTypeReference<>() {
+        }, query);
+    }
+
+    public OrganizationMatch organization(String token, UUID id) {
+        return get("/organizations/{id}", token, ParameterizedTypeReference.forType(OrganizationMatch.class), id);
+    }
+
+    public List<PersonMatch> searchPeople(String token, UUID organizationId, String query) {
+        return get("/organizations/{id}/people?query={query}", token, new ParameterizedTypeReference<>() {
+        }, organizationId, query);
+    }
+
+    public PersonMatch person(String token, UUID organizationId, UUID accountId) {
+        return get("/organizations/{id}/people/{accountId}", token,
+                ParameterizedTypeReference.forType(PersonMatch.class), organizationId, accountId);
+    }
+
     private IdentityAccount fetch(String token) {
         return get("/me", token, ParameterizedTypeReference.forType(IdentityAccount.class));
     }
 
-    private <T> T get(String path, String token, ParameterizedTypeReference<T> type) {
+    private <T> T get(String path, String token, ParameterizedTypeReference<T> type, Object... values) {
         try {
-            return http.get().uri(path).headers(headers -> headers.setBearerAuth(token)).retrieve().body(type);
+            return http.get().uri(path, values).headers(headers -> headers.setBearerAuth(token)).retrieve().body(type);
         } catch (RestClientResponseException e) {
             throw refused(e);
         } catch (RestClientException e) {

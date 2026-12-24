@@ -153,6 +153,21 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "WRONG_CODE", "Ce code n'est pas le bon");
     }
 
+    public static ApiException notInvitable() {
+        return new ApiException(HttpStatus.CONFLICT, "NOT_INVITABLE",
+                "Ce document ne vient pas d'une organisation à inviter");
+    }
+
+    public static ApiException alreadyInvited() {
+        return new ApiException(HttpStatus.CONFLICT, "ALREADY_INVITED",
+                "Une invitation est déjà partie à cette adresse il y a moins de sept jours");
+    }
+
+    public static ApiException tooManyInvitations() {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_INVITATIONS",
+                "Trop d'invitations envoyées aujourd'hui");
+    }
+
     public static ApiException emailUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_UNAVAILABLE", "Le courriel n'a pas pu partir");
     }

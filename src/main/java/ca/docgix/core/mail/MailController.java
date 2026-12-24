@@ -3,6 +3,7 @@ package ca.docgix.core.mail;
 import ca.docgix.core.caller.Caller;
 import ca.docgix.core.caller.CurrentCaller;
 import ca.docgix.core.caller.Permission;
+import ca.docgix.core.depositor.DepositorService;
 import ca.docgix.core.receipt.ReceiptLanguage;
 import ca.docgix.core.setup.MailroomSetup;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,14 +41,16 @@ public class MailController {
     private final ScanService scans;
     private final SignatureService signatures;
     private final MailroomSetup mailroom;
+    private final DepositorService depositors;
     private final CurrentCaller current;
 
     public MailController(MailService mails, ScanService scans, SignatureService signatures,
-                          MailroomSetup mailroom, CurrentCaller current) {
+                          MailroomSetup mailroom, DepositorService depositors, CurrentCaller current) {
         this.mails = mails;
         this.scans = scans;
         this.signatures = signatures;
         this.mailroom = mailroom;
+        this.depositors = depositors;
         this.current = current;
     }
 
@@ -81,7 +84,17 @@ public class MailController {
                                          @Valid @RequestBody MailRequest.Registration request) {
         Caller agent = current.withAny(jwt, Permission.FRONT_DESK_REGISTER);
         mailroom.ensureReady(agent);
-        return mails.register(agent, request);
+        return mails.register(agent, request, depositors.resolve(agent, request.depositorName(),
+                request.depositorOrganization(), request.depositorOrganizationId(), request.depositorAccountId()));
+    }
+
+    /** Inviter l'organisation du déposant à s'inscrire sur DocGix, quand elle n'y est pas. */
+    @PostMapping("/{id}/depositor-invitation")
+    public MailResponse.Details invite(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                       @Valid @RequestBody MailRequest.Invitation request) {
+        Caller agent = current.withAny(jwt, Permission.FRONT_DESK_REGISTER);
+        String organization = mails.organizationToInvite(agent, id);
+        return mails.invited(agent, id, depositors.invite(agent, organization, request.email()));
     }
 
     @PutMapping("/{id}/classification")
