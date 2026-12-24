@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /** Corps des demandes sur un courrier. */
 public final class MailRequest {
@@ -74,13 +75,28 @@ public final class MailRequest {
     public record SignatureCodeRequest(@NotNull Integer version) {
     }
 
-    /** Un tracé ({@code image}, PNG en « data: ») ou un nom écrit, jamais les deux. */
+    /**
+     * Une image ({@code image}, PNG en « data: »), un nom écrit, ou la signature enregistrée
+     * ({@code saved}) : un seul des trois.
+     *
+     * @param imported l'image vient d'un fichier, pas d'un tracé
+     */
     public record Signing(@NotNull Integer version, @NotNull @Pattern(regexp = "[0-9]{6}") String code,
-                          String image, @Size(max = 120) String typedName, @AssertTrue boolean consent) {
+                          String image, Boolean imported, @Size(max = 120) String typedName, Boolean saved,
+                          @AssertTrue boolean consent) {
 
         @AssertTrue(message = "signature manquante")
         public boolean isSignatureGiven() {
-            return (image != null) != (typedName != null && typedName.trim().length() >= 2);
+            boolean typed = typedName != null && typedName.trim().length() >= 2;
+            return Stream.of(image != null, typed, usesSaved()).filter(given -> given).count() == 1;
+        }
+
+        boolean usesSaved() {
+            return Boolean.TRUE.equals(saved);
+        }
+
+        boolean isImported() {
+            return Boolean.TRUE.equals(imported);
         }
     }
 

@@ -6,6 +6,7 @@ import java.util.Locale;
 public enum SignatureLanguage {
     FR(Locale.FRENCH, "Page de signature électronique", "Document", "Objet", "Signé par", "Fonction", "Signé le",
             "Identité confirmée", "code à usage unique envoyé à ", "Signature", "tracée à l’écran", "nom écrit au clavier",
+            "image importée par le signataire", "signature enregistrée par le signataire, appliquée",
             "Version signée", "Empreinte SHA-256 de cette version", "Adresse IP", "Appareil",
             "Le signataire a lu cette version du document, a confirmé son identité avec le code reçu par courriel, "
                     + "puis a accepté de la signer électroniquement. DocGix a ajouté cette page à ce moment et conserve "
@@ -23,6 +24,7 @@ public enum SignatureLanguage {
             DocGix, %s"""),
     EN(Locale.ENGLISH, "Electronic signature page", "Document", "Subject", "Signed by", "Position", "Signed on",
             "Identity confirmed", "one-time code sent to ", "Signature", "drawn on screen", "name typed",
+            "image imported by the signer", "signature saved by the signer, applied",
             "Version signed", "SHA-256 fingerprint of this version", "IP address", "Device",
             "The signer read this version of the document, confirmed their identity with the code received by email, "
                     + "then agreed to sign it electronically. DocGix added this page at that moment and keeps the "
@@ -49,8 +51,10 @@ public enum SignatureLanguage {
     final String identity;
     final String code;
     final String signature;
-    final String drawn;
-    final String typed;
+    private final String drawn;
+    private final String typed;
+    private final String imported;
+    private final String saved;
     final String version;
     final String fingerprint;
     final String ip;
@@ -62,6 +66,7 @@ public enum SignatureLanguage {
 
     SignatureLanguage(Locale locale, String title, String document, String subject, String signer, String jobTitle,
                       String signedAt, String identity, String code, String signature, String drawn, String typed,
+                      String imported, String saved,
                       String version, String fingerprint, String ip, String device, String notice, String dateFormat,
                       String emailSubject, String emailText) {
         this.locale = locale;
@@ -76,6 +81,8 @@ public enum SignatureLanguage {
         this.signature = signature;
         this.drawn = drawn;
         this.typed = typed;
+        this.imported = imported;
+        this.saved = saved;
         this.version = version;
         this.fingerprint = fingerprint;
         this.ip = ip;
@@ -84,6 +91,15 @@ public enum SignatureLanguage {
         this.dateFormat = dateFormat;
         this.emailSubject = emailSubject;
         this.emailText = emailText;
+    }
+
+    String source(SignatureInk.Source source) {
+        return switch (source) {
+            case DRAWN -> drawn;
+            case TYPED -> typed;
+            case IMPORTED -> imported;
+            case SAVED -> saved;
+        };
     }
 
     /** La langue de l'organisation. */

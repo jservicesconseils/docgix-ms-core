@@ -1081,6 +1081,33 @@ class MailFlowTest {
         assertThat(stored(id).getStatus()).isEqualTo(MailStatus.COMPLETED);
     }
 
+    /** Enregistrée une fois, la signature s'applique ensuite, mais jamais sans code ni par un autre. */
+    @Test
+    void savedSignature_belongsToItsOwner_andStillNeedsACode() throws Exception {
+        String id = toSign("yao", "afi");
+        scan(id, "agent", ScannedFileTest.pdf(1, null));
+        member("clerk", "inbox.complete", organization);
+        String image = "{\"image\":\"%s\"}".formatted(drawing());
+        call("clerk", put("/api/v1/my-signature"), image).andExpect(status().isForbidden());
+        call("yao", get("/api/v1/my-signature")).andExpect(jsonPath("$.image").isEmpty());
+        call("yao", put("/api/v1/my-signature"), "{\"image\":\"data:image/png;base64,AAAA\"}")
+                .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
+        call("yao", put("/api/v1/my-signature"), image).andExpect(status().isOk());
+        call("yao", put("/api/v1/my-signature"), image).andExpect(status().isOk());
+        call("yao", get("/api/v1/my-signature")).andExpect(jsonPath("$.image").value(drawing()));
+        call("afi", get("/api/v1/my-signature")).andExpect(jsonPath("$.image").isEmpty());
+
+        String request = "{\"version\":%d,\"code\":\"%s\",\"saved\":true,\"consent\":true}";
+        call("yao", post("/api/v1/mails/{id}/signatures", id), request.formatted(1, "123456"))
+                .andExpect(jsonPath("$.code").value("CODE_EXPIRED"));
+        call("yao", post("/api/v1/mails/{id}/signatures", id), request.formatted(1, code("yao", id, 1)))
+                .andExpect(status().isCreated());
+        call("afi", post("/api/v1/mails/{id}/signatures", id), request.formatted(2, code("afi", id, 2)))
+                .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
+        call("yao", delete("/api/v1/my-signature")).andExpect(status().isNoContent());
+        call("yao", get("/api/v1/my-signature")).andExpect(jsonPath("$.image").isEmpty());
+    }
+
     /** Un document dont le circuit demande une signature à chacune de ces deux personnes. */
     private String toSign(String firstSigner, String secondSigner) throws Exception {
         String first = choice("departments", 0);
