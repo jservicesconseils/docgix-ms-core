@@ -1,0 +1,67 @@
+# Installe ce service en dev sur AWS (Canada). L'infrastructure est installee par
+# docgix-ui.
+#
+# Aucune cle AWS : GitHub prend un role par OIDC (hirondelle/infra/bootstrap/acces-github.yml).
+name: Dev
+
+on:
+  push:
+    branches: [main, claude/project-thread-efq79q] # la seconde contient le travail en cours
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ca-central-1
+  DEPLOY_ROLE: arn:aws:iam::591859078355:role/docgix-dev-github-deploy
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - run: mvn -B -q verify
+
+  service:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SERVICE: docgix-dev-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Construire et envoyer l'image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/docgix-dev-core:dev
+        run: |
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+      # Si la nouvelle version ne demarre pas, ECS revient seul a l'ancienne : le
+      # service est alors stable, mais avec un autre deploiement que celui demande.
+      - name: Relancer le service et attendre qu'il soit stable
+        run: |
+          expected=$(aws ecs update-service --cluster nonprod --service "$SERVICE" \
+            --desired-count 1 --force-new-deployment \
+            --query "service.deployments[?status=='PRIMARY'] | [0].id" --output text)
+          aws ecs wait services-stable --cluster nonprod --services "$SERVICE"
+          actual=$(aws ecs describe-services --cluster nonprod --services "$SERVICE" \
+            --query "services[0].deployments[?status=='PRIMARY'] | [0].id" --output text)
+          [ "$actual" = "$expected" ] || { echo "::error::La nouvelle version n'a pas demarre."; exit 1; }
